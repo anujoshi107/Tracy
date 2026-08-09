@@ -1,0 +1,10 @@
+2026-08-09T11:07:40Z INFO kubelet pod=payment-worker-76d8 container started
+2026-08-09T11:07:55Z WARN payment-worker memory_usage_mb=468 limit_mb=512
+2026-08-09T11:08:01Z WARN payment-worker memory_usage_mb=501 limit_mb=512
+2026-08-09T11:08:05Z ERROR kubelet pod=payment-worker-76d8 container terminated reason=OOMKilled exit_code=137
+2026-08-09T11:08:08Z WARN kubelet pod=payment-worker-76d8 restart_count=4
+2026-08-09T11:08:12Z WARN kubelet pod=payment-worker-76d8 state=CrashLoopBackOff
+2026-08-09T11:08:20Z INFO kubelet pod=payment-worker-76d8 backoff_seconds=20
+2026-08-09T11:08:43Z INFO kubelet pod=payment-worker-76d8 container restarted
+2026-08-09T11:08:58Z WARN payment-worker batch_size=5000 memory_usage_mb=493
+2026-08-09T11:09:02Z ERROR kubelet pod=payment-worker-76d8 container terminated reason=OOMKilled exit_code=137

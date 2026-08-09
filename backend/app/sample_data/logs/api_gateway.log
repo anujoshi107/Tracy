@@ -1,0 +1,8 @@
+2026-08-09T14:02:10Z INFO api-gateway route=/inventory request_id=g-201
+2026-08-09T14:02:11Z WARN api-gateway upstream=inventory-service connect_ms=820
+2026-08-09T14:02:14Z ERROR api-gateway upstream=inventory-service timeout_ms=3000
+2026-08-09T14:02:14Z ERROR api-gateway request_id=g-201 status=502 reason=upstream_timeout
+2026-08-09T14:02:16Z WARN api-gateway upstream=inventory-service consecutive_failures=12
+2026-08-09T14:02:18Z INFO api-gateway route=/inventory circuit_state=open
+2026-08-09T14:02:24Z ERROR api-gateway request_id=g-202 status=502 reason=circuit_open
+2026-08-09T14:02:35Z WARN api-gateway inventory-service p95_latency_ms=4220

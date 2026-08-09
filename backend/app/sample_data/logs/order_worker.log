@@ -1,0 +1,7 @@
+2026-08-09T16:10:00Z INFO order-worker queue_depth=110 processing_rate_per_min=95
+2026-08-09T16:12:00Z WARN order-worker queue_depth=780 processing_rate_per_min=91
+2026-08-09T16:14:00Z WARN order-worker queue_depth=1420 processing_rate_per_min=88
+2026-08-09T16:16:00Z ERROR order-worker queue_depth=2400 oldest_job_age_sec=480
+2026-08-09T16:16:02Z WARN order-worker downstream=fulfillment latency_ms=4200
+2026-08-09T16:18:00Z ERROR order-worker queue_depth=3110 oldest_job_age_sec=620
+2026-08-09T16:20:00Z WARN order-worker autoscale desired_workers=8 current_workers=2

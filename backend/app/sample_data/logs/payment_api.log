@@ -1,0 +1,14 @@
+2026-08-09T10:14:52Z INFO payment-api request_id=p-812 checkout request received
+2026-08-09T10:14:53Z INFO payment-api request_id=p-812 acquiring database connection
+2026-08-09T10:14:58Z WARN payment-api request_id=p-812 database acquisition latency_ms=5021
+2026-08-09T10:14:59Z WARN payment-api active_db_connections=98 pool_size=100
+2026-08-09T10:15:01Z WARN payment-api active_db_connections=100 pool_size=100
+2026-08-09T10:15:02Z ERROR payment-api database connection pool exhausted
+2026-08-09T10:15:03Z ERROR payment-api request_id=p-812 database connection timeout
+2026-08-09T10:15:04Z ERROR payment-api request_id=p-812 checkout failed status=503
+2026-08-09T10:15:05Z WARN payment-api slow query detected table=transactions duration_ms=11340
+2026-08-09T10:15:07Z ERROR payment-api request_id=p-813 database connection timeout
+2026-08-09T10:15:08Z ERROR payment-api request_id=p-813 checkout failed status=503
+2026-08-09T10:15:10Z INFO payment-api pool_waiters=37
+2026-08-09T10:15:12Z WARN payment-api p95_latency_ms=12800
+2026-08-09T10:15:16Z INFO payment-api dependency=database status=degraded

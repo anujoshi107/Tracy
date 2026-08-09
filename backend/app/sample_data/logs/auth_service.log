@@ -1,0 +1,12 @@
+2026-08-09T12:22:35Z INFO auth-service login traffic normal
+2026-08-09T12:22:40Z WARN auth-service dependency=redis latency_ms=812
+2026-08-09T12:22:41Z ERROR auth-service login failures increased rate=0.21
+2026-08-09T12:22:43Z WARN auth-service redis session store timeout
+2026-08-09T12:22:45Z ERROR auth-service session lookup failed request_id=a-101
+2026-08-09T12:22:46Z ERROR auth-service JWT validation failed reason=session-unavailable
+2026-08-09T12:22:49Z WARN auth-service dependency=redis latency_ms=934
+2026-08-09T12:22:52Z ERROR auth-service redis session store timeout
+2026-08-09T12:22:55Z ERROR auth-service login request returned status=401
+2026-08-09T12:22:58Z WARN auth-service token validation retries=3
+2026-08-09T12:23:02Z INFO auth-service redis connection pool waiting=19
+2026-08-09T12:23:05Z WARN auth-service p95_login_latency_ms=1840

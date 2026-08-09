@@ -1,0 +1,8 @@
+2026-08-09T15:40:00Z INFO catalog-worker rss_mb=220 processed_items=12000
+2026-08-09T15:42:00Z WARN catalog-worker rss_mb=318 processed_items=14500
+2026-08-09T15:44:00Z WARN catalog-worker rss_mb=421 processed_items=17000
+2026-08-09T15:46:00Z WARN catalog-worker rss_mb=526 processed_items=19600
+2026-08-09T15:48:00Z ERROR catalog-worker rss_mb=640 memory_limit_mb=640
+2026-08-09T15:48:02Z ERROR catalog-worker process terminated reason=memory_limit
+2026-08-09T15:48:08Z INFO catalog-worker restarted
+2026-08-09T15:50:00Z WARN catalog-worker rss_mb=301 growth_pattern=monotonic
