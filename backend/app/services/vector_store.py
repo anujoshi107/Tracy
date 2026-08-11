@@ -7,22 +7,23 @@ import chromadb
 from app.config import CHROMA_PATH, COLLECTION_NAME
 from app.services.document_processor import DocumentChunk
 
-
+# This creates a Chroma client whose database persists on disk at that location.
 @lru_cache(maxsize=1)
 def get_client():
     CHROMA_PATH.mkdir(parents=True, exist_ok=True)
     return chromadb.PersistentClient(path=str(CHROMA_PATH))
 
-
+#  Get or create the Chroma collection used to store document chunks,
+#  using HNSW with cosine distance for vector search.
 @lru_cache(maxsize=1)
 def get_collection():
     client = get_client()
     return client.get_or_create_collection(
         name=COLLECTION_NAME,
-        configuration={"hnsw": {"space": "cosine"}},
+        configuration={"hnsw": {"space": "cosine"}}, 
     )
 
-
+# Delete the existing Chroma collection and recreate an empty one.
 def reset_collection():
     client = get_client()
     try:
@@ -32,7 +33,8 @@ def reset_collection():
     get_collection.cache_clear()
     return get_collection()
 
-
+#  Store or update document chunks in ChromaDB together with their
+# embeddings, text, IDs, and metadata.
 def upsert_chunks(chunks: list[DocumentChunk], embeddings: list[list[float]]) -> int:
     if not chunks:
         return 0
@@ -52,7 +54,9 @@ def upsert_chunks(chunks: list[DocumentChunk], embeddings: list[list[float]]) ->
 def delete_source(source: str) -> None:
     get_collection().delete(where={"source": source})
 
-
+# Search ChromaDB for the chunks closest to a query embedding.
+# Chroma ranks results using cosine distance (lower distance = better match).
+# An optional service filter can restrict the search to one service.
 def query_collection(
     query_embedding: list[float],
     *,
@@ -73,7 +77,8 @@ def query_collection(
 
     return collection.query(**kwargs)
 
-
+# Return summary statistics about the Chroma collection,
+# including chunk, source, service, and document-type counts.
 def collection_stats() -> dict:
     collection = get_collection()
     count = collection.count()

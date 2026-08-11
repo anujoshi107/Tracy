@@ -229,7 +229,7 @@ Once the application has been run and verified locally, the implementation is de
 
 ## Future improvements
 
-Strong next upgrades are:
+The six-day V1 deliberately keeps retrieval understandable and measurable. Strong next upgrades are:
 
 - BM25 lexical retrieval
 - hybrid BM25 + vector retrieval

@@ -1,9 +1,11 @@
-from __future__ import annotations
+# Tracy's document processor reads supported operational files, infers document and service metadata, 
+# performs line-aware chunking with overlap, preserves source line ranges for citations, and 
+# produces stable DocumentChunk records that are then passed to the embedding and indexing pipeline
 
+from __future__ import annotations
 import hashlib
 from dataclasses import dataclass
 from pathlib import Path
-
 from app.config import SUPPORTED_EXTENSIONS
 
 
@@ -26,7 +28,7 @@ class DocumentChunk:
             "end_line": self.end_line,
         }
 
-
+## Is this file a log, runbook, or historical incident?
 def infer_document_type(path: Path) -> str:
     parts = {part.lower() for part in path.parts}
     name = path.name.lower()
@@ -37,7 +39,7 @@ def infer_document_type(path: Path) -> str:
         return "incident_report"
     return "log"
 
-
+## Which service does this document belong to?
 def infer_service(path: Path) -> str:
     name = path.stem.lower().replace("_", "-")
     rules = [
@@ -54,14 +56,15 @@ def infer_service(path: Path) -> str:
             return service
     return "unknown"
 
-
+## Create a stable, mostly unique chunk identifier using the file name, line range, and a fingerprint of the chunk's content.
 def _chunk_id(source: str, start_line: int, end_line: int, text: str) -> str:
     digest = hashlib.sha1(
         f"{source}:{start_line}:{end_line}:{text}".encode("utf-8")
     ).hexdigest()[:16]
     return f"{Path(source).stem}-{start_line}-{end_line}-{digest}"
 
-
+## This function is doing document chunking: it takes one long string, splits it into smaller pieces while respecting line boundaries,
+## adds overlap between chunks, and returns a list of DocumentChunk objects.
 def chunk_text(
     text: str,
     *,
@@ -121,7 +124,8 @@ def chunk_text(
 
     return chunks
 
-
+## Take one file, validate it, read it, determine its metadata, 
+# choose appropriate chunking settings, then convert it into DocumentChunk objects.
 def process_file(
     path: Path,
     *,

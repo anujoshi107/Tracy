@@ -14,7 +14,8 @@ from app.services.vector_store import (
     upsert_chunks,
 )
 
-
+# Process one file, remove its previously indexed chunks,
+# generate embeddings for its new chunks, and store them in ChromaDB.
 def index_file(
     path: Path,
     *,
@@ -29,7 +30,9 @@ def index_file(
     embeddings = embed_texts([chunk.text for chunk in chunks])
     return upsert_chunks(chunks, embeddings)
 
-
+#  Index all supported files in the sample-data directory.
+#  Reuse the existing index unless rebuild=True, in which case
+#  the Chroma collection is reset and rebuilt from the files.
 def index_sample_knowledge(*, rebuild: bool = False) -> int:
     stats = collection_stats()
     if stats["chunks"] > 0 and not rebuild:
@@ -43,7 +46,10 @@ def index_sample_knowledge(*, rebuild: bool = False) -> int:
         total += index_file(path)
     return total
 
-
+#  Retrieve the most relevant evidence chunks for a user query.
+#  Embeds the query, searches ChromaDB for nearest chunks,
+#  converts cosine distance into a similarity score, and returns
+#  the ranked results as EvidenceChunk objects.
 def retrieve_evidence(
     query: str,
     *,
