@@ -8,10 +8,12 @@ from pydantic import ValidationError
 from app.config import OLLAMA_MODEL, OLLAMA_TIMEOUT_SECONDS, OLLAMA_URL
 from app.schemas import EvidenceChunk, RCAReport
 
-
+ 
 class LLMAnalysisError(RuntimeError):
     pass
-
+    # Convert retrieved EvidenceChunk objects into one formatted text block
+    # containing evidence IDs, source metadata, line ranges, and chunk text
+    # so the information can be inserted into the LLM prompt.
 
 def _build_context(evidence: list[EvidenceChunk]) -> str:
     sections = []
@@ -32,6 +34,11 @@ def _build_context(evidence: list[EvidenceChunk]) -> str:
 
 
 def analyze_incident(question: str, evidence: list[EvidenceChunk]) -> RCAReport:
+    # Generate a structured root-cause analysis from retrieved evidence.
+    # Builds an evidence-grounded prompt, sends it to the configured Ollama
+    # model, validates the returned JSON against the RCAReport schema,
+    # converts LLM/request failures into LLMAnalysisError, and removes any
+    # evidence IDs that were not actually present in the retrieved evidence.
     if not evidence:
         raise ValueError("analyze_incident requires retrieved evidence")
 

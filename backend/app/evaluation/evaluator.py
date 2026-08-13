@@ -1,3 +1,41 @@
+#                     TEST_CASE
+#                         ↓
+#                retrieve top 5
+#                         ↓
+#                 EvidenceChunks
+#                         ↓
+#                evaluate_evidence
+#                         ↓
+#         ┌───────────────┴───────────────┐
+#         │                               │
+#  ANSWERABLE CASE                 ABSTENTION CASE
+#         │                               │
+#         ↓                               ↓
+#  compare source names            check gate.sufficient
+#         │                               │
+#         ├─ Hit@1                        └─ should be False
+#         ├─ Hit@3
+#         └─ Reciprocal Rank
+#         │
+#         ↓
+# pass = Hit@3 AND
+#        gate.sufficient
+#         │
+#         └──────────────┐
+#                        ↓
+#               EvaluationCaseResult
+#                        ↓
+#                  repeat all cases
+#                        ↓
+#           calculate overall averages
+#                        ↓
+#                EvaluationMetrics
+#                        ↓
+#                EvaluationResponse
+
+
+
+
 from __future__ import annotations
 
 from statistics import mean
@@ -8,6 +46,9 @@ from app.services.evidence_service import evaluate_evidence
 
 
 def reciprocal_rank(retrieved_sources: list[str], expected_sources: list[str]) -> float:
+    # Calculate the reciprocal rank of the first relevant retrieved source.
+    # Returns 1/rank for the first expected source found in the ranked results,
+    # or 0.0 if no expected source is retrieved.
     expected = set(expected_sources)
     for rank, source in enumerate(retrieved_sources, start=1):
         if source in expected:
@@ -16,12 +57,18 @@ def reciprocal_rank(retrieved_sources: list[str], expected_sources: list[str]) -
 
 
 def _source_hit(retrieved_sources: list[str], expected_sources: list[str], k: int) -> bool:
+    # Check whether at least one expected source appears within the top K
+    # retrieved results. Used to calculate metrics such as Hit@1 and Hit@3.
     expected = set(expected_sources)
     return any(source in expected for source in retrieved_sources[:k])
 
 
 def run_retrieval_evaluation() -> EvaluationResponse:
-    # Lazy import keeps lightweight metric/unit tests independent of the embedding stack.
+    # Run all controlled retrieval test cases and evaluate the RAG retriever.
+    # For answerable questions, calculates Hit@1, Hit@3, and reciprocal rank.
+    # For unsupported questions, checks whether the evidence gate correctly
+    # abstains. Returns individual case results and overall evaluation metrics.
+    
     from app.services.retrieval_service import retrieve_evidence
 
     results: list[EvaluationCaseResult] = []

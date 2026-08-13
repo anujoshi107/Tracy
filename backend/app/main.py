@@ -30,8 +30,12 @@ from app.services.retrieval_service import (
     retrieve_evidence,
 )
 
-
+## It defines FastAPI's asynchronous application lifecycle context manager. Code before yield runs during startup, then yield hands control to the running application, and code after yield runs during shutdown. 
+# The parameter is the FastAPI application object; _ indicates that the current implementation doesn't use it direct
 @asynccontextmanager
+    # Handle FastAPI application startup and shutdown.
+    # On startup, create the upload directory and ensure sample
+    # knowledge is indexed. Code after yield would run on shutdown.
 async def lifespan(_: FastAPI):
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     index_sample_knowledge(rebuild=False)
@@ -56,6 +60,8 @@ app.add_middleware(
 
 @app.get("/")
 def home():
+    # Return a basic message confirming that the Tracy backend is running
+    # and provide the path to the FastAPI documentation.
     return {
         "name": "Tracy",
         "message": "AI Incident Intelligence backend is running",
@@ -65,6 +71,8 @@ def home():
 
 @app.get("/health")
 def health():
+    # Return a basic backend health status together with the number
+    # of indexed chunks and the configured embedding model.
     stats = get_knowledge_stats()
     return {
         "status": "healthy",
@@ -74,12 +82,16 @@ def health():
 
 
 @app.get("/api/knowledge/stats", response_model=KnowledgeStats)
+    # Return summary statistics about the current Chroma knowledge base,
+    # including chunks, sources, services, document types, model, and collection.
 def knowledge_stats():
     stats = get_knowledge_stats()
     return KnowledgeStats(**stats, collection=COLLECTION_NAME)
 
 
 @app.post("/api/knowledge/reindex", response_model=KnowledgeStats)
+    # Completely rebuild the sample knowledge index and return
+    # updated knowledge-base statistics.
 def reindex_knowledge():
     index_sample_knowledge(rebuild=True)
     stats = get_knowledge_stats()
@@ -87,6 +99,10 @@ def reindex_knowledge():
 
 
 @app.post("/api/knowledge/upload", response_model=UploadResponse)
+    # Upload and index a knowledge document.
+    # Validates the file extension, safely saves the uploaded file,
+    # processes and indexes its chunks into ChromaDB, resolves its
+    # service/document type, and returns upload/indexing information.
 async def upload_knowledge(
     file: UploadFile = File(...),
     service: str | None = Form(default=None),
@@ -121,6 +137,10 @@ async def upload_knowledge(
 
 
 @app.post("/api/incidents/analyze", response_model=IncidentAnalysisResponse)
+    # Run the complete incident-analysis RAG pipeline.
+    # Retrieves relevant evidence, evaluates whether that evidence is
+    # sufficient, abstains when evidence is weak, or sends grounded
+    # evidence to the LLM to generate a structured RCA report.
 def incident_analysis(request: IncidentRequest):
     evidence = retrieve_evidence(
         request.question,

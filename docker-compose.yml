@@ -1,3 +1,30 @@
+# docker-compose.yml
+#         ↓
+# Coordinates complete Tracy application
+
+# backend:
+# → build backend image
+# → run backend container
+# → map 8000
+# → configure models/settings
+# → attach persistent storage
+# → connect to host Ollama
+
+# frontend:
+# → build frontend image
+# → run frontend container
+# → map 5173
+# → tell React where backend is
+
+# volumes:
+# → preserve Chroma data + uploaded files
+
+
+# Dockerfile
+# → HOW to build one image
+
+# docker-compose.yml
+# → HOW multiple containers are configured and run together
 services:
   backend:
     build: ./backend

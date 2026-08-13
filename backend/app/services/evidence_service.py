@@ -1,3 +1,7 @@
+# evaluate_evidence() examines the retrieval scores, checks whether the best evidence passes a minimum threshold, 
+# measures support among the top three results,and classifies the evidence as high, medium, low,
+# or insufficient before the RCA is allowed to proceed.
+
 from __future__ import annotations
 
 from statistics import mean
