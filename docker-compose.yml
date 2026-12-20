@@ -52,6 +52,20 @@ services:
     depends_on:
       - backend
 
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: tracy_postgres
+    environment:
+      POSTGRES_USER: tracy
+      POSTGRES_PASSWORD: tracy123
+      POSTGRES_DB: tracy
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - tracy_postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+
 volumes:
   tracy_chroma:
   tracy_uploads:
+  tracy_postgres_data:

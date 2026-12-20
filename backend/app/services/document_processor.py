@@ -74,7 +74,7 @@ def chunk_text(
     max_chars: int = 1400,
     overlap_lines: int = 3,
 ) -> list[DocumentChunk]:
-    """Create line-aware chunks so every retrieval result can be cited by line range."""
+    """Create line-aware chunks so every re trieval result can be cited by line range."""
     lines = text.splitlines()
     if not lines:
         return []

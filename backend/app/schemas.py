@@ -23,11 +23,11 @@ class EvidenceChunk(BaseModel):
     text: str
 
 
-class EvidenceGateResult(BaseModel):
+class EvidenceGateResult(BaseModel): 
     sufficient: bool
     strength: Literal["high", "medium", "low", "insufficient"]
     best_score: float
-    average_score: float
+    average_score: float 
     threshold: float
     reason: str
 

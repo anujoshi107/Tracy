@@ -6,6 +6,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 load_dotenv()
+DATABASE_URL = os.environ["DATABASE_URL"]
 
 APP_DIR = Path(__file__).resolve().parent
 BACKEND_DIR = APP_DIR.parent
