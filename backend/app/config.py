@@ -13,9 +13,6 @@ BACKEND_DIR = APP_DIR.parent
 
 SAMPLE_DATA_DIR = APP_DIR / "sample_data"
 UPLOAD_DIR = APP_DIR / "uploads"
-CHROMA_PATH = Path(os.getenv("CHROMA_PATH", str(BACKEND_DIR / "data" / "chroma")))
-
-COLLECTION_NAME = os.getenv("CHROMA_COLLECTION", "tracy_incident_knowledge")
 EMBEDDING_MODEL = os.getenv(
     "EMBEDDING_MODEL",
     "sentence-transformers/all-MiniLM-L6-v2",

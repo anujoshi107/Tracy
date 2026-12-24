@@ -16,7 +16,7 @@ from fastapi import (
     status,
 )
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -27,7 +27,7 @@ from app.config import (
     UPLOAD_DIR,
 )
 from app.database import get_db
-from app.models import User
+from app.models import Document, KnowledgeBase, User
 from app.schemas import (
     EvaluationResponse,
     IncidentAnalysisResponse,
@@ -43,6 +43,7 @@ from app.services.analysis_service import (
 )
 from app.services.evidence_service import evaluate_evidence
 from app.evaluation.evaluator import run_retrieval_evaluation
+from app.evaluation.test_cases import TEST_CASES
 from app.services.ingestion_service import ingest_document
 from app.services.knowledge_base_service import (
     create_knowledge_base,
@@ -81,6 +82,44 @@ def _cleanup_empty_upload_dir(upload_directory: Path) -> None:
         upload_directory.rmdir()
     except OSError:
         pass
+
+
+_REQUIRED_BENCHMARK_SOURCES: frozenset[str] = frozenset(
+    source
+    for case in TEST_CASES
+    for source in case.get("expected_sources", [])
+)
+
+
+def _validate_benchmark_corpus(
+    db: Session,
+    *,
+    knowledge_base_id: UUID,
+    user_id: UUID,
+) -> None:
+    """Reject empty, incomplete, or unrelated KBs before running the benchmark."""
+    indexed_sources = set(
+        db.scalars(
+            select(Document.filename)
+            .join(KnowledgeBase, Document.knowledge_base_id == KnowledgeBase.id)
+            .where(
+                KnowledgeBase.id == knowledge_base_id,
+                KnowledgeBase.user_id == user_id,
+                Document.status == "indexed",
+                Document.chunk_count > 0,
+            )
+            .distinct()
+        ).all()
+    )
+    missing_sources = sorted(_REQUIRED_BENCHMARK_SOURCES - indexed_sources)
+    if missing_sources:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "Knowledge base does not contain the complete benchmark dataset. "
+                f"Missing indexed source(s): {', '.join(missing_sources)}"
+            ),
+        )
 
 
 # Application startup and shutdown
@@ -505,7 +544,8 @@ def evaluate_retrieval(
 ):
     owner_user_id = current_user.id
 
-    # Step 1: Authorize knowledge base ownership before embedding/retrieval queries
+    # Step 1: Authorize ownership and verify benchmark corpus completeness
+    # before loading embeddings or running the 18 retrieval queries
     try:
         knowledge_base = _require_owned_knowledge_base(
             db=db,
@@ -513,6 +553,11 @@ def evaluate_retrieval(
             user_id=owner_user_id,
         )
         kb_id = knowledge_base.id
+        _validate_benchmark_corpus(
+            db=db,
+            knowledge_base_id=kb_id,
+            user_id=owner_user_id,
+        )
         db.rollback()
     except HTTPException:
         db.rollback()

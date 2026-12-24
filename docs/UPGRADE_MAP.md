@@ -15,12 +15,13 @@ Frontend:
 - `frontend/src/components/RcaCard.jsx`
 - `frontend/src/services/api.js`
 
-## 2. Real RAG with Hugging Face embeddings + ChromaDB
+## 2. Real RAG with Hugging Face embeddings + PostgreSQL/pgvector
 
 - `backend/app/services/document_processor.py` — line-aware chunking
 - `backend/app/services/embedding_service.py` — local Sentence Transformer embeddings
-- `backend/app/services/vector_store.py` — persistent ChromaDB + cosine vector index
-- `backend/app/services/retrieval_service.py` — indexing + Top-K semantic retrieval
+- `backend/app/services/pgvector_store.py` — PostgreSQL 17 + pgvector cosine vector store
+- `backend/app/services/ingestion_service.py` — SHA-256 deduplicated ingestion pipeline
+- `backend/app/services/retrieval_service.py` — user-scoped Top-K semantic retrieval
 
 The original whole-file keyword matcher is no longer used.
 

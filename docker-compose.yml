@@ -17,7 +17,7 @@
 # → tell React where backend is
 
 # volumes:
-# → preserve Chroma data + uploaded files
+# → preserve PostgreSQL data + uploaded files
 
 
 # Dockerfile
@@ -34,11 +34,9 @@ services:
       OLLAMA_URL: http://host.docker.internal:11434
       OLLAMA_MODEL: mistral
       EMBEDDING_MODEL: sentence-transformers/all-MiniLM-L6-v2
-      CHROMA_PATH: /app/data/chroma
       EVIDENCE_MIN_SCORE: "0.35"
       TOP_K: "5"
     volumes:
-      - tracy_chroma:/app/data/chroma
       - tracy_uploads:/app/app/uploads
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -66,6 +64,5 @@ services:
     restart: unless-stopped
 
 volumes:
-  tracy_chroma:
   tracy_uploads:
   tracy_postgres_data:

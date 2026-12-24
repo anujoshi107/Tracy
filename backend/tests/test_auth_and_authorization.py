@@ -23,7 +23,8 @@ from sqlalchemy.pool import StaticPool
 
 from app import auth, config, main
 from app.database import Base, get_db
-from app.models import KnowledgeBase, User
+from app.evaluation.test_cases import TEST_CASES
+from app.models import Document, KnowledgeBase, User
 from app.schemas import EvidenceChunk, RCAReport
 from app.services import ingestion_service
 
@@ -91,7 +92,7 @@ def _sqlite_session_factory():
     # Create only tables compatible with SQLite (DocumentChunk uses pgvector Vector(384)).
     Base.metadata.create_all(
         bind=engine,
-        tables=[User.__table__, KnowledgeBase.__table__],
+        tables=[User.__table__, KnowledgeBase.__table__, Document.__table__],
     )
     return sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
@@ -653,3 +654,108 @@ def test_ingestion_service_rejects_missing_ownership(tmp_path):
                 knowledge_base_id=kb.id,
                 user_id=other.id,
             )
+
+
+def test_evaluation_rejects_incomplete_or_unrelated_kb_and_allows_complete_kb(test_client, monkeypatch):
+    client, SessionLocal, env = test_client
+    token_a = _sign_clerk_token(env.private_pem, sub="user_a")
+    headers_a = {"Authorization": f"Bearer {token_a}"}
+
+    kb_a_id = client.post(
+        "/api/knowledge-bases",
+        json={"name": "Incomplete KB"},
+        headers=headers_a,
+    ).json()["id"]
+
+    eval_mock = MagicMock(
+        return_value={
+            "metrics": {
+                "answerable_cases": 14,
+                "abstention_cases": 4,
+                "hit_at_1": 0.0,
+                "hit_at_3": 0.0,
+                "mrr": 0.0,
+                "abstention_accuracy": 0.0,
+                "overall_pass_rate": 0.0,
+            },
+            "results": [],
+        }
+    )
+    monkeypatch.setattr(main, "run_retrieval_evaluation", eval_mock)
+
+    # Empty KB -> 400
+    for endpoint in (
+        f"/api/evaluation/retrieval?knowledge_base_id={kb_a_id}",
+        f"/evaluate?knowledge_base_id={kb_a_id}",
+    ):
+        empty_res = client.get(endpoint, headers=headers_a)
+        assert empty_res.status_code == 400
+        assert "complete benchmark dataset" in empty_res.json()["detail"].lower()
+    eval_mock.assert_not_called()
+
+    # Partial/unrelated KB with only 1 indexed doc -> 400
+    with SessionLocal() as db:
+        db.add(
+            Document(
+                knowledge_base_id=UUID(kb_a_id),
+                filename="payment_api.log",
+                storage_path="/tmp/payment_api.log",
+                content_hash="a" * 64,
+                chunk_count=2,
+                status="indexed",
+            )
+        )
+        db.commit()
+
+    partial_res = client.get(
+        f"/api/evaluation/retrieval?knowledge_base_id={kb_a_id}",
+        headers=headers_a,
+    )
+    assert partial_res.status_code == 400
+    assert "payment_api.log" not in partial_res.json()["detail"]
+    assert "database_pool.md" in partial_res.json()["detail"]
+    eval_mock.assert_not_called()
+
+    # Add remaining required sources, leaving one failed/empty -> still 400
+    required = sorted(
+        {src for case in TEST_CASES for src in case.get("expected_sources", [])}
+    )
+    with SessionLocal() as db:
+        for idx, name in enumerate(required):
+            if name == "payment_api.log":
+                continue
+            status_value = "failed" if idx == len(required) - 1 else "indexed"
+            chunks = 0 if status_value == "failed" else 1
+            db.add(
+                Document(
+                    knowledge_base_id=UUID(kb_a_id),
+                    filename=name,
+                    storage_path=f"/tmp/{name}",
+                    content_hash=f"{idx:064x}",
+                    chunk_count=chunks,
+                    status=status_value,
+                )
+            )
+        db.commit()
+
+    failed_doc_res = client.get(
+        f"/api/evaluation/retrieval?knowledge_base_id={kb_a_id}",
+        headers=headers_a,
+    )
+    assert failed_doc_res.status_code == 400
+    assert required[-1] in failed_doc_res.json()["detail"]
+    eval_mock.assert_not_called()
+
+    # Mark last doc indexed with chunk_count=1 -> now allowed!
+    with SessionLocal() as db:
+        doc = db.query(Document).filter_by(filename=required[-1]).one()
+        doc.status = "indexed"
+        doc.chunk_count = 1
+        db.commit()
+
+    ok_res = client.get(
+        f"/api/evaluation/retrieval?knowledge_base_id={kb_a_id}",
+        headers=headers_a,
+    )
+    assert ok_res.status_code == 200
+    eval_mock.assert_called_once()

@@ -16,7 +16,7 @@ Logs / Runbooks / Incident Reports
    Hugging Face embeddings
               |
               v
-     Persistent ChromaDB
+   PostgreSQL 17 + pgvector
               ^
               |
        Incident question
@@ -45,8 +45,9 @@ Logs / Runbooks / Incident Reports
 
 ### Real RAG pipeline
 
-- Local **Hugging Face Sentence Transformer** embeddings
-- Persistent **ChromaDB** vector storage
+- Local **Hugging Face Sentence Transformer** embeddings (`all-MiniLM-L6-v2`, 384-dimensional vectors)
+- **PostgreSQL 17 + pgvector** persistent relational and vector storage
+- **Clerk authentication** with user-scoped knowledge base isolation
 - Cosine-based semantic retrieval
 - Top-K evidence selection
 - Only retrieved chunks are supplied to the LLM
@@ -106,8 +107,9 @@ No benchmark percentage should be put on a resume until it has actually been mea
 | Backend | Python, FastAPI |
 | Validation | Pydantic |
 | Embeddings | Hugging Face Sentence Transformers |
-| Vector store | ChromaDB |
-| LLM | Ollama |
+| Database & vector store | PostgreSQL 17 + pgvector (SQLAlchemy, Psycopg, Alembic) |
+| Authentication | Clerk |
+| LLM | Ollama (Mistral) |
 | Evaluation | Hit@K, MRR, abstention tests |
 | Testing | pytest |
 | Infrastructure | Docker, Docker Compose |
@@ -117,14 +119,21 @@ No benchmark percentage should be put on a resume until it has actually been mea
 ```text
 Tracy/
 ├── backend/
+│   ├── alembic/
 │   ├── app/
+│   │   ├── auth.py
 │   │   ├── config.py
+│   │   ├── database.py
 │   │   ├── main.py
+│   │   ├── models/
 │   │   ├── schemas.py
-│   │   ├── services/ 
+│   │   ├── services/
 │   │   │   ├── document_processor.py
 │   │   │   ├── embedding_service.py
-│   │   │   ├── vector_store.py
+│   │   │   ├── ingestion_service.py
+│   │   │   ├── knowledge_base_service.py
+│   │   │   ├── knowledge_service.py
+│   │   │   ├── pgvector_store.py
 │   │   │   ├── retrieval_service.py
 │   │   │   ├── evidence_service.py
 │   │   │   └── analysis_service.py
@@ -135,6 +144,7 @@ Tracy/
 │   │       ├── logs/
 │   │       ├── runbooks/
 │   │       └── incidents/
+│   ├── seed_benchmark.py
 │   ├── tests/
 │   ├── requirements.txt
 │   ├── .env.example
@@ -157,12 +167,14 @@ Tracy/
 
 | Method | Endpoint | Purpose |
 |---|---|---|
-| `GET` | `/health` | Backend and index health |
-| `GET` | `/api/knowledge/stats` | Indexed chunk/source/service statistics |
+| `GET` | `/health` | Backend and PostgreSQL health |
+| `GET` | `/api/knowledge-bases` | List authenticated user's knowledge bases |
+| `POST` | `/api/knowledge-bases` | Create a knowledge base for the authenticated user |
+| `GET` | `/api/knowledge/stats` | Indexed chunk/source/service statistics for a knowledge base |
 | `POST` | `/api/knowledge/upload` | Upload, chunk, embed, and index operational knowledge |
-| `POST` | `/api/knowledge/reindex` | Rebuild the bundled sample knowledge index |
+| `POST` | `/api/knowledge/reindex` | Pending migration (`503`) |
 | `POST` | `/api/incidents/analyze` | Retrieve evidence, gate relevance, and generate RCA |
-| `GET` | `/api/evaluation/retrieval` | Run Hit@K/MRR/abstention benchmark |
+| `GET` | `/api/evaluation/retrieval` | Run Hit@K/MRR/abstention benchmark on a seeded benchmark knowledge base |
 
 FastAPI automatically exposes interactive API documentation at `http://localhost:8000/docs`.
 
@@ -183,7 +195,7 @@ cp .env.example .env
 uvicorn app.main:app --reload
 ```
 
-On the first run, Sentence Transformers may download the configured embedding model. The sample knowledge base is indexed automatically when the backend starts with an empty Chroma collection.
+On the first run, Sentence Transformers may download the configured embedding model. Run Alembic migrations (`alembic upgrade head`) against PostgreSQL 17 with the `pgvector` extension enabled, and optionally seed the 14-document controlled benchmark corpus with `python seed_benchmark.py --evaluate` (or pass `--auth-id <clerk_user_id>` to seed it into your account).
 
 ### 3. Frontend
 
@@ -206,7 +218,7 @@ With Ollama running on the host machine:
 docker compose up --build
 ```
 
-Docker Compose persists Chroma data and uploaded knowledge using named volumes.
+Docker Compose persists PostgreSQL data and uploaded knowledge using named volumes (`tracy_postgres_data` and `tracy_uploads`).
 
 ## Tests
 
@@ -222,7 +234,7 @@ The current unit tests cover line-aware citation metadata, the evidence gate, ev
 Once the application has been run and verified locally, the implementation is designed to support these claims:
 
 - Built a full-stack AI Incident Intelligence platform using **React, FastAPI, and Python** for production root-cause analysis.
-- Developed a **RAG pipeline with Hugging Face embeddings and ChromaDB** for semantic retrieval across logs, runbooks, and incident reports.
+- Developed a **RAG pipeline with Hugging Face embeddings and PostgreSQL + pgvector** for semantic retrieval across logs, runbooks, and incident reports.
 - Implemented **metadata-aware retrieval with service, source, and line-level citations** for traceable evidence-backed analysis.
 - Added an **evidence-relevance gate and structured RCA outputs** for root cause, remediation, and preventive actions.
 - Evaluated retrieval using **Hit@K and MRR** on controlled incident scenarios, with **pytest** coverage and a **Dockerized** setup.
@@ -240,7 +252,6 @@ Strong next upgrades are:
 - richer retrieval observability
 - Prometheus / Grafana ingestion
 - Slack / Microsoft Teams integration
-- PostgreSQL / pgvector for larger deployments
 - OpenTelemetry tracing
 - CI/CD and cloud deployment
 
