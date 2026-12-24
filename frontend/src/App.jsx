@@ -10,6 +10,7 @@ import {
 } from "@clerk/react";
 import AuthScreen from "./components/AuthScreen";
 import Sidebar from "./components/Sidebar";
+import { TracyIcon } from "./components/TracyLogo";
 import IncidentForm from "./components/IncidentForm";
 import RcaCard from "./components/RcaCard";
 import RetrievalTable from "./components/RetrievalTable";
@@ -25,6 +26,19 @@ import {
   uploadKnowledge,
 } from "./services/api";
 import "./App.css";
+
+const userButtonAppearance = {
+  variables: {
+    colorPrimary: "#D9AD56",
+    colorBackground: "#0B0B0A",
+    colorForeground: "#F7F7F5",
+    colorMuted: "#121210",
+    colorMutedForeground: "#9B9B96",
+    colorInput: "#050505",
+    colorInputForeground: "#F7F7F5",
+    colorBorder: "rgba(217, 173, 86, 0.2)",
+  },
+};
 
 function AuthenticatedDashboard() {
   const { getToken } = useAuth();
@@ -300,6 +314,11 @@ function AuthenticatedDashboard() {
 
   const selectedKb = knowledgeBases.find((kb) => kb.id === selectedKbId);
   const displayEmail = user?.primaryEmailAddress?.emailAddress || user?.fullName || "";
+  const embeddingModelLabel = stats?.embedding_model
+    ? stats.embedding_model.split("/").pop()
+    : health?.embedding_model
+      ? health.embedding_model.split("/").pop()
+      : "—";
 
   return (
     <main className="app-shell">
@@ -307,12 +326,11 @@ function AuthenticatedDashboard() {
 
       <section className="workspace">
         <header className="topbar">
-          <div>
-            <span className="eyebrow">Tracy · AI Operations Platform</span>
-            <h1>Incident intelligence with traceable evidence</h1>
-            <p>
-              Semantic retrieval over logs, runbooks, and historical incidents
-              before structured RCA generation.
+          <div className="topbar-title-group">
+            <span className="eyebrow">Operations Console</span>
+            <h1>Incident Intelligence</h1>
+            <p className="topbar-subtitle">
+              Evidence-grounded root cause analysis across isolated knowledge bases.
             </p>
           </div>
 
@@ -330,11 +348,11 @@ function AuthenticatedDashboard() {
                   {displayEmail}
                 </span>
               )}
-              <UserButton />
+              <UserButton appearance={userButtonAppearance} />
               <SignOutButton>
                 <button
                   type="button"
-                  className="secondary-btn signout-btn"
+                  className="tracy-btn-secondary signout-btn"
                   onClick={clearPrivateState}
                 >
                   Sign out
@@ -347,10 +365,15 @@ function AuthenticatedDashboard() {
         <section className="panel kb-panel" aria-label="Knowledge base selector">
           <div className="kb-bar">
             <div className="kb-selector-group">
-              <label htmlFor="kb-select">Active knowledge base</label>
+              <div className="kb-label-row">
+                <label htmlFor="kb-select">Active Knowledge Base</label>
+                {selectedKb && (
+                  <span className="kb-active-pill">Active</span>
+                )}
+              </div>
               <select
                 id="kb-select"
-                className="text-input kb-select"
+                className="tracy-select kb-select"
                 value={selectedKbId}
                 onChange={handleSelectKnowledgeBase}
                 disabled={knowledgeBasesLoading || knowledgeBases.length === 0}
@@ -374,10 +397,10 @@ function AuthenticatedDashboard() {
 
             <button
               type="button"
-              className="secondary-btn"
+              className="tracy-btn-secondary"
               onClick={() => setShowCreateKb((open) => !open)}
             >
-              {showCreateKb ? "Cancel" : "+ New knowledge base"}
+              {showCreateKb ? "Cancel" : "+ New Knowledge Base"}
             </button>
           </div>
 
@@ -385,48 +408,60 @@ function AuthenticatedDashboard() {
             <form className="kb-create-form" onSubmit={handleCreateKnowledgeBase}>
               <input
                 type="text"
-                className="text-input"
+                className="tracy-input"
                 value={newKbName}
                 onChange={(event) => setNewKbName(event.target.value)}
-                placeholder="Knowledge base name (e.g., Production Incidents)"
+                placeholder="Knowledge base name (e.g. Production Payments)"
                 maxLength={255}
                 required
               />
               <input
                 type="text"
-                className="text-input"
+                className="tracy-input"
                 value={newKbDescription}
                 onChange={(event) => setNewKbDescription(event.target.value)}
-                placeholder="Optional description"
+                placeholder="Scope or service notes (optional)"
                 maxLength={2000}
               />
-              <button type="submit" disabled={creatingKb || !newKbName.trim()}>
+              <button
+                type="submit"
+                className="tracy-btn"
+                disabled={creatingKb || !newKbName.trim()}
+              >
                 {creatingKb ? "Creating..." : "Create"}
               </button>
             </form>
           )}
         </section>
 
-        <section className="stats-grid">
+        <section className="stats-grid" aria-label="Knowledge base statistics">
           <div className="stat-card">
-            <span>Indexed chunks</span>
+            <span>Indexed Chunks</span>
             <strong>{stats?.chunks ?? "—"}</strong>
           </div>
           <div className="stat-card">
-            <span>Knowledge sources</span>
+            <span>Knowledge Sources</span>
             <strong>{stats?.sources ?? "—"}</strong>
           </div>
           <div className="stat-card">
-            <span>Services</span>
+            <span>Covered Services</span>
             <strong>{stats?.services ?? "—"}</strong>
           </div>
           <div className="stat-card">
-            <span>Embedding model</span>
-            <strong className="model-name">all-MiniLM-L6-v2</strong>
+            <span>Embedding Model</span>
+            <strong className="model-name">{embeddingModelLabel}</strong>
           </div>
         </section>
 
-        {error && <div className="error-banner">{error}</div>}
+        {error && (
+          <div className="error-banner" role="alert">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 8v5M12 16h.01" />
+            </svg>
+            <span>{error}</span>
+          </div>
+        )}
 
         <section className="primary-grid">
           <IncidentForm
@@ -467,7 +502,7 @@ function App() {
       <ClerkLoading>
         <main className="auth-loading-screen">
           <div className="panel auth-loading-card">
-            <div className="logo">T</div>
+            <TracyIcon size={38} />
             <strong>Loading Tracy...</strong>
             <span>Verifying your authentication session.</span>
           </div>

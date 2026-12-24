@@ -1,26 +1,47 @@
 const pct = (score) => `${Math.max(0, score * 100).toFixed(1)}%`;
 
+const scoreTone = (score, threshold) => {
+  if (typeof threshold === "number" && score < threshold) return "fail";
+  if (score < 0.5) return "warn";
+  return "";
+};
+
 export default function RetrievalTable({ evidence = [], gate }) {
+  const gateTone = !gate?.sufficient
+    ? "fail"
+    : gate?.strength === "low"
+      ? "warn"
+      : "pass";
+
   return (
     <section className="panel" id="retrieval">
       <div className="panel-header">
         <div>
-          <span className="eyebrow">Retrieval observability</span>
-          <h2>Evidence trace</h2>
-          <p>The exact chunks below are the only operational context supplied to the LLM.</p>
+          <span className="eyebrow">Retrieval Observability</span>
+          <h2>Evidence Trace</h2>
+          <p>Exact ranked operational chunks supplied to the synthesis model.</p>
         </div>
         {gate && (
-          <span className={`gate-pill ${gate.sufficient ? "pass" : "fail"}`}>
-            {gate.sufficient ? `PASS · ${gate.strength}` : "ABSTAIN"}
+          <span className={`gate-pill ${gateTone}`}>
+            {gate.sufficient ? `Pass · ${gate.strength}` : "Abstain"}
           </span>
         )}
       </div>
 
       {gate && (
         <div className="gate-summary">
-          <div><span>Best score</span><strong>{pct(gate.best_score)}</strong></div>
-          <div><span>Top-3 average</span><strong>{pct(gate.average_score)}</strong></div>
-          <div><span>Gate threshold</span><strong>{pct(gate.threshold)}</strong></div>
+          <div>
+            <span>Best Match</span>
+            <strong>{pct(gate.best_score)}</strong>
+          </div>
+          <div>
+            <span>Top-3 Mean</span>
+            <strong>{pct(gate.average_score)}</strong>
+          </div>
+          <div>
+            <span>Gate Threshold</span>
+            <strong>{pct(gate.threshold)}</strong>
+          </div>
           <p>{gate.reason}</p>
         </div>
       )}
@@ -28,27 +49,41 @@ export default function RetrievalTable({ evidence = [], gate }) {
       {!evidence.length ? (
         <div className="empty-state compact">
           <strong>No retrieval trace yet</strong>
-          <span>Run an incident analysis to inspect ranked evidence.</span>
+          <span>Run an incident investigation to inspect ranked evidence and similarity scores.</span>
         </div>
       ) : (
         <div className="retrieval-list">
-          {evidence.map((item) => (
-            <article className="evidence-card" key={item.chunk_id}>
-              <div className="evidence-rank">{item.evidence_id}</div>
-              <div className="evidence-main">
-                <div className="evidence-title-row">
-                  <strong>{item.source}</strong>
-                  <span>{pct(item.score)}</span>
+          {evidence.map((item) => {
+            const tone = scoreTone(item.score, gate?.threshold);
+            const barWidth = `${Math.max(0, Math.min(100, item.score * 100))}%`;
+            return (
+              <article className="evidence-card" key={item.chunk_id}>
+                <div className="evidence-rank">{item.evidence_id}</div>
+                <div className="evidence-main">
+                  <div className="evidence-title-row">
+                    <strong>{item.source}</strong>
+                    <div className="evidence-score-group">
+                      <div className="similarity-bar" aria-hidden="true">
+                        <div
+                          className={`similarity-fill${tone ? ` ${tone}` : ""}`}
+                          style={{ width: barWidth }}
+                        />
+                      </div>
+                      <span className={`evidence-score-text${tone ? ` ${tone}` : ""}`}>
+                        {pct(item.score)}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="metadata-row">
+                    <span>{item.service}</span>
+                    <span>{item.document_type}</span>
+                    <span>lines {item.start_line}–{item.end_line}</span>
+                  </div>
+                  <pre>{item.text}</pre>
                 </div>
-                <div className="metadata-row">
-                  <span>{item.service}</span>
-                  <span>{item.document_type}</span>
-                  <span>lines {item.start_line}–{item.end_line}</span>
-                </div>
-                <pre>{item.text}</pre>
-              </div>
-            </article>
-          ))}
+              </article>
+            );
+          })}
         </div>
       )}
     </section>

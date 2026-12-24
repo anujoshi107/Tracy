@@ -12,32 +12,58 @@ export default function EvaluationDashboard({
     <section className="panel evaluation-panel" id="evaluation">
       <div className="panel-header">
         <div>
-          <span className="eyebrow">Retrieval evaluation</span>
-          <h2>Controlled incident benchmark</h2>
-          <p>Hit@K and MRR measure whether the retriever ranks the known evidence correctly.</p>
+          <span className="eyebrow">Retrieval Benchmark</span>
+          <h2>Controlled Evaluation Suite</h2>
+          <p>Measures Hit@K, Mean Reciprocal Rank, and abstention precision across 18 scenarios.</p>
         </div>
-        <button onClick={onRun} disabled={loading || disabled}>
-          {loading ? "Running benchmark..." : "Run evaluation"}
+        <button
+          type="button"
+          className="tracy-btn"
+          onClick={onRun}
+          disabled={loading || disabled}
+        >
+          {loading ? "Running Benchmark..." : "Run Evaluation"}
         </button>
       </div>
 
       {metrics ? (
         <>
           <div className="metric-grid">
-            <div><span>Hit@1</span><strong>{percent(metrics.hit_at_1)}</strong></div>
-            <div><span>Hit@3</span><strong>{percent(metrics.hit_at_3)}</strong></div>
-            <div><span>MRR</span><strong>{Number(metrics.mrr).toFixed(3)}</strong></div>
-            <div><span>Abstention</span><strong>{percent(metrics.abstention_accuracy)}</strong></div>
-            <div><span>Overall pass</span><strong>{percent(metrics.overall_pass_rate)}</strong></div>
+            <div>
+              <span>Hit@1</span>
+              <strong>{percent(metrics.hit_at_1)}</strong>
+            </div>
+            <div>
+              <span>Hit@3</span>
+              <strong>{percent(metrics.hit_at_3)}</strong>
+            </div>
+            <div>
+              <span>MRR</span>
+              <strong>{Number(metrics.mrr).toFixed(3)}</strong>
+            </div>
+            <div>
+              <span>Abstention Accuracy</span>
+              <strong>{percent(metrics.abstention_accuracy)}</strong>
+            </div>
+            <div>
+              <span>Overall Pass Rate</span>
+              <strong>{percent(metrics.overall_pass_rate)}</strong>
+            </div>
           </div>
 
           <div className="benchmark-list">
             {data.results.map((item) => (
               <div className="benchmark-row" key={item.id}>
-                <span className={item.passed ? "case-pass" : "case-fail"}>{item.passed ? "PASS" : "CHECK"}</span>
+                <span className={item.passed ? "case-pass" : "case-fail"}>
+                  {item.passed ? "Pass" : "Review"}
+                </span>
                 <strong>{item.id}</strong>
                 <p>{item.question}</p>
-                <small>{item.should_abstain ? `abstained: ${item.abstained}` : `top sources: ${item.retrieved_sources.slice(0, 3).join(", ")}`}</small>
+                <small>
+                  {item.should_abstain
+                    ? `Abstained: ${item.abstained ? "Yes" : "No"}`
+                    : `RR ${Number(item.reciprocal_rank ?? 0).toFixed(2)} · Top: ${item.retrieved_sources.slice(0, 3).join(", ")}`}
+                </small>
               </div>
             ))}
           </div>
@@ -48,7 +74,7 @@ export default function EvaluationDashboard({
           <span>
             {disabled
               ? "Select or create a knowledge base above before running evaluation."
-              : "Run the controlled test suite after the knowledge base is indexed."}
+              : "Run the controlled suite against a seeded benchmark knowledge base."}
           </span>
         </div>
       )}

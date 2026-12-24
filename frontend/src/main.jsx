@@ -15,7 +15,7 @@ createRoot(document.getElementById('root')).render(
       </ClerkProvider>
     ) : (
       <main className="auth-shell">
-        <section className="panel auth-card">
+        <section className="panel auth-config-card">
           <span className="eyebrow">Configuration required</span>
           <h1>Missing Clerk publishable key</h1>
           <p>
