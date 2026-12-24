@@ -42,7 +42,7 @@ services:
       - tracy_uploads:/app/app/uploads
     extra_hosts:
       - "host.docker.internal:host-gateway"
-
+ 
   frontend:
     build: ./frontend
     ports:
