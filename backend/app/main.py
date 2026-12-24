@@ -2,12 +2,19 @@ from __future__ import annotations
 from pathlib import Path
 from uuid import uuid4
 import logging
+from app.services.knowledge_service import get_knowledge_stats
 
 from app.config import SUPPORTED_EXTENSIONS
 
 from app.dev_context import (
     DevelopmentContext,
     get_dev_context,
+)
+from app.services.retrieval_service import retrieve_evidence
+from app.services.evidence_service import evaluate_evidence
+from app.services.analysis_service import (
+    analyze_incident,
+    LLMAnalysisError,
 )
 
 from app.services.ingestion_service import ingest_document
@@ -127,9 +134,33 @@ def health(db: Session = Depends(get_db)):
     "/api/knowledge/stats",
     response_model=KnowledgeStats,
 )
-def knowledge_stats():
-    migration_pending()
+def knowledge_stats(
+    db: Session = Depends(get_db),
+    context: DevelopmentContext = Depends(get_dev_context),
+):
 
+    try:
+        return get_knowledge_stats(
+            db=db,
+            knowledge_base_id=context.knowledge_base_id,
+            user_id=context.user_id,
+        )
+
+    except ValueError as exc:
+
+        raise HTTPException(
+            status_code=404,
+            detail=str(exc)
+        ) from exc
+
+    except SQLAlchemyError as exc:
+
+        logger.exception("Knowledge statistics failed")
+
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to retrieve knowledge statistics"
+        ) from exc
 
 # Knowledge reindexing endpoint
 
@@ -268,9 +299,89 @@ def upload_knowledge(
     "/api/incidents/analyze",
     response_model=IncidentAnalysisResponse,
 )
-def incident_analysis(request: IncidentRequest):
-    migration_pending()
+def incident_analysis(
+    request: IncidentRequest,
+    db: Session = Depends(get_db),
+    context: DevelopmentContext = Depends(get_dev_context),
+):
 
+    # Step 1: Retrieve relevant evidence from PostgreSQL
+
+    try:
+        evidence = retrieve_evidence(
+            db=db,
+            query=request.question,
+            knowledge_base_id=context.knowledge_base_id,
+            user_id=context.user_id,
+            top_k=request.top_k,
+            service=request.service,
+        )
+
+        # End the read-only transaction before LLM processing
+
+        db.rollback()
+
+    except ValueError as exc:
+
+        db.rollback()
+
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc)
+        ) from exc
+
+    except SQLAlchemyError as exc:
+
+        db.rollback()
+        logger.exception("Evidence retrieval failed")
+
+        raise HTTPException(
+            status_code=503,
+            detail="Database retrieval failed"
+        ) from exc
+
+    # Step 2: Evaluate evidence relevance
+
+    gate = evaluate_evidence(evidence)
+
+    # Step 3: Abstain if evidence is insufficient
+
+    if not gate.sufficient:
+
+        return IncidentAnalysisResponse(
+            question=request.question,
+            abstained=True,
+            evidence_gate=gate,
+            retrieved_evidence=evidence,
+            report=None,
+        )
+
+    # Step 4: Generate the RCA using Mistral
+
+    try:
+        report = analyze_incident(
+            request.question,
+            evidence
+        )
+
+    except LLMAnalysisError as exc:
+
+        logger.exception("RCA generation failed")
+
+        raise HTTPException(
+            status_code=503,
+            detail=str(exc)
+        ) from exc
+
+    # Step 5: Return the complete analysis
+
+    return IncidentAnalysisResponse(
+        question=request.question,
+        abstained=False,
+        evidence_gate=gate,
+        retrieved_evidence=evidence,
+        report=report,
+    )
 
 # Retrieval evaluation endpoint
 
@@ -289,8 +400,16 @@ def evaluate_retrieval():
     response_model=IncidentAnalysisResponse,
     include_in_schema=False,
 )
-def legacy_incident_analysis(request: IncidentRequest):
-    return incident_analysis(request)
+def legacy_incident_analysis(
+    request: IncidentRequest,
+    db: Session = Depends(get_db),
+    context: DevelopmentContext = Depends(get_dev_context),
+):
+    return incident_analysis(
+        request=request,
+        db=db,
+        context=context,
+    )
 
 
 @app.get(

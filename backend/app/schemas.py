@@ -1,5 +1,5 @@
 from __future__ import annotations
-
+from uuid import UUID
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -56,13 +56,13 @@ class UploadResponse(BaseModel):
 
 
 class KnowledgeStats(BaseModel):
+    knowledge_base_id: UUID
+    knowledge_base_name: str
     chunks: int
     sources: int
     services: int
     document_types: dict[str, int]
     embedding_model: str
-    collection: str
-
 
 class EvaluationCaseResult(BaseModel):
     id: str
