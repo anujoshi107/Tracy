@@ -34,15 +34,17 @@
 #                EvaluationResponse
 
 
-
-
 from __future__ import annotations
 
 from statistics import mean
+from uuid import UUID
+
+from sqlalchemy.orm import Session
 
 from app.evaluation.test_cases import TEST_CASES
 from app.schemas import EvaluationCaseResult, EvaluationMetrics, EvaluationResponse
 from app.services.evidence_service import evaluate_evidence
+from app.services.knowledge_base_service import get_owned_knowledge_base
 
 
 def reciprocal_rank(retrieved_sources: list[str], expected_sources: list[str]) -> float:
@@ -63,13 +65,30 @@ def _source_hit(retrieved_sources: list[str], expected_sources: list[str], k: in
     return any(source in expected for source in retrieved_sources[:k])
 
 
-def run_retrieval_evaluation() -> EvaluationResponse:
-    # Run all controlled retrieval test cases and evaluate the RAG retriever.
+def run_retrieval_evaluation(
+    db: Session,
+    *,
+    knowledge_base_id: UUID,
+    user_id: UUID,
+    top_k: int = 5,
+) -> EvaluationResponse:
+    # Run all controlled retrieval test cases against a user-owned PostgreSQL
+    # knowledge base and evaluate the pgvector RAG retriever.
     # For answerable questions, calculates Hit@1, Hit@3, and reciprocal rank.
     # For unsupported questions, checks whether the evidence gate correctly
     # abstains. Returns individual case results and overall evaluation metrics.
-    
     from app.services.retrieval_service import retrieve_evidence
+
+    knowledge_base = get_owned_knowledge_base(
+        db=db,
+        knowledge_base_id=knowledge_base_id,
+        user_id=user_id,
+    )
+    if knowledge_base is None:
+        db.rollback()
+        raise ValueError("Knowledge base not found or access denied")
+
+    db.rollback()
 
     results: list[EvaluationCaseResult] = []
     rr_values: list[float] = []
@@ -77,47 +96,57 @@ def run_retrieval_evaluation() -> EvaluationResponse:
     hit3_values: list[bool] = []
     abstention_values: list[bool] = []
 
-    for case in TEST_CASES:
-        evidence = retrieve_evidence(case["question"], top_k=5)
-        gate = evaluate_evidence(evidence)
-        sources = [item.source for item in evidence]
-        should_abstain = bool(case.get("should_abstain", False))
+    try:
+        for case in TEST_CASES:
+            evidence = retrieve_evidence(
+                db=db,
+                query=case["question"],
+                knowledge_base_id=knowledge_base_id,
+                user_id=user_id,
+                top_k=top_k,
+            )
+            gate = evaluate_evidence(evidence)
+            sources = [item.source for item in evidence]
+            should_abstain = bool(case.get("should_abstain", False))
 
-        if should_abstain:
-            passed = not gate.sufficient
-            abstention_values.append(passed)
-            result = EvaluationCaseResult(
-                id=case["id"],
-                question=case["question"],
-                expected_sources=[],
-                retrieved_sources=sources,
-                hit_at_1=None,
-                hit_at_3=None,
-                reciprocal_rank=None,
-                should_abstain=True,
-                abstained=not gate.sufficient,
-                passed=passed,
-            )
-        else:
-            hit1 = _source_hit(sources, case["expected_sources"], 1)
-            hit3 = _source_hit(sources, case["expected_sources"], 3)
-            rr = reciprocal_rank(sources, case["expected_sources"])
-            hit1_values.append(hit1)
-            hit3_values.append(hit3)
-            rr_values.append(rr)
-            result = EvaluationCaseResult(
-                id=case["id"],
-                question=case["question"],
-                expected_sources=case["expected_sources"],
-                retrieved_sources=sources,
-                hit_at_1=hit1,
-                hit_at_3=hit3,
-                reciprocal_rank=round(rr, 4),
-                should_abstain=False,
-                abstained=not gate.sufficient,
-                passed=hit3 and gate.sufficient,
-            )
-        results.append(result)
+            if should_abstain:
+                passed = not gate.sufficient
+                abstention_values.append(passed)
+                result = EvaluationCaseResult(
+                    id=case["id"],
+                    question=case["question"],
+                    expected_sources=[],
+                    retrieved_sources=sources,
+                    hit_at_1=None,
+                    hit_at_3=None,
+                    reciprocal_rank=None,
+                    should_abstain=True,
+                    abstained=not gate.sufficient,
+                    passed=passed,
+                )
+            else:
+                hit1 = _source_hit(sources, case["expected_sources"], 1)
+                hit3 = _source_hit(sources, case["expected_sources"], 3)
+                rr = reciprocal_rank(sources, case["expected_sources"])
+                hit1_values.append(hit1)
+                hit3_values.append(hit3)
+                rr_values.append(rr)
+                result = EvaluationCaseResult(
+                    id=case["id"],
+                    question=case["question"],
+                    expected_sources=case["expected_sources"],
+                    retrieved_sources=sources,
+                    hit_at_1=hit1,
+                    hit_at_3=hit3,
+                    reciprocal_rank=round(rr, 4),
+                    should_abstain=False,
+                    abstained=not gate.sufficient,
+                    passed=hit3 and gate.sufficient,
+                )
+            results.append(result)
+    finally:
+        # Close any read-only transaction opened during evaluation.
+        db.rollback()
 
     pass_rate = mean([result.passed for result in results]) if results else 0.0
     metrics = EvaluationMetrics(

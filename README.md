@@ -121,7 +121,7 @@ Tracy/
 │   │   ├── config.py
 │   │   ├── main.py
 │   │   ├── schemas.py
-│   │   ├── services/
+│   │   ├── services/ 
 │   │   │   ├── document_processor.py
 │   │   │   ├── embedding_service.py
 │   │   │   ├── vector_store.py

@@ -184,6 +184,7 @@ function AuthenticatedDashboard() {
     setSelectedKbId(nextKbId);
     setResult(null);
     setStats(null);
+    setEvaluation(null);
     setUploadStatus("");
     setError("");
   };
@@ -204,6 +205,7 @@ function AuthenticatedDashboard() {
       setSelectedKbId(created.id);
       setStats(null);
       setResult(null);
+      setEvaluation(null);
       setUploadStatus("");
       setNewKbName("");
       setNewKbDescription("");
@@ -269,10 +271,15 @@ function AuthenticatedDashboard() {
   };
 
   const handleEvaluation = async () => {
+    if (!selectedKbId) {
+      setError("Select or create a knowledge base first.");
+      return;
+    }
+
     setEvaluationLoading(true);
     setError("");
     try {
-      setEvaluation(await runRetrievalEvaluation());
+      setEvaluation(await runRetrievalEvaluation(selectedKbId));
     } catch (requestError) {
       setEvaluation(null);
       setError(
@@ -444,6 +451,7 @@ function AuthenticatedDashboard() {
         <EvaluationDashboard
           data={evaluation}
           loading={evaluationLoading}
+          disabled={!selectedKbId}
           onRun={handleEvaluation}
         />
       </section>

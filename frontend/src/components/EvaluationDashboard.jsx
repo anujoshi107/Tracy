@@ -1,6 +1,11 @@
 const percent = (value) => `${(Number(value || 0) * 100).toFixed(1)}%`;
 
-export default function EvaluationDashboard({ data, loading, onRun }) {
+export default function EvaluationDashboard({
+  data,
+  loading,
+  disabled = false,
+  onRun,
+}) {
   const metrics = data?.metrics;
 
   return (
@@ -11,7 +16,7 @@ export default function EvaluationDashboard({ data, loading, onRun }) {
           <h2>Controlled incident benchmark</h2>
           <p>Hit@K and MRR measure whether the retriever ranks the known evidence correctly.</p>
         </div>
-        <button onClick={onRun} disabled={loading}>
+        <button onClick={onRun} disabled={loading || disabled}>
           {loading ? "Running benchmark..." : "Run evaluation"}
         </button>
       </div>
@@ -40,7 +45,11 @@ export default function EvaluationDashboard({ data, loading, onRun }) {
       ) : (
         <div className="empty-state compact">
           <strong>No benchmark results yet</strong>
-          <span>Run the controlled test suite after the knowledge base is indexed.</span>
+          <span>
+            {disabled
+              ? "Select or create a knowledge base above before running evaluation."
+              : "Run the controlled test suite after the knowledge base is indexed."}
+          </span>
         </div>
       )}
     </section>

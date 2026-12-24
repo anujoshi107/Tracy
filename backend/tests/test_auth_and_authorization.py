@@ -162,8 +162,6 @@ def test_root_and_health_remain_public(test_client):
     ("method", "path"),
     [
         ("POST", "/api/knowledge/reindex"),
-        ("GET", "/api/evaluation/retrieval"),
-        ("GET", "/evaluate"),
     ],
 )
 def test_pending_endpoints_remain_disabled(test_client, method, path):
@@ -182,6 +180,8 @@ def test_pending_endpoints_remain_disabled(test_client, method, path):
         ("GET", "/api/knowledge-bases", {}),
         ("POST", "/api/knowledge-bases", {"json": {"name": "Prod KB"}}),
         ("GET", f"/api/knowledge/stats?knowledge_base_id={uuid4()}", {}),
+        ("GET", f"/api/evaluation/retrieval?knowledge_base_id={uuid4()}", {}),
+        ("GET", f"/evaluate?knowledge_base_id={uuid4()}", {}),
         (
             "POST",
             "/api/knowledge/upload",
@@ -441,6 +441,17 @@ def test_user_can_create_kb_and_other_user_cannot_access_it(test_client, monkeyp
         assert analyze_b.status_code == 404
     retrieve_mock.assert_not_called()
     analyze_mock.assert_not_called()
+
+    # User B cannot run retrieval evaluation against User A's KB (main or legacy alias).
+    eval_mock = MagicMock()
+    monkeypatch.setattr(main, "run_retrieval_evaluation", eval_mock)
+    for endpoint in (
+        f"/api/evaluation/retrieval?knowledge_base_id={kb_a_id}",
+        f"/evaluate?knowledge_base_id={kb_a_id}",
+    ):
+        eval_b = client.get(endpoint, headers=headers_b)
+        assert eval_b.status_code == 404
+    eval_mock.assert_not_called()
 
 
 def test_authorized_upload_and_duplicate_detection(test_client, monkeypatch, tmp_path):

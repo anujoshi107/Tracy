@@ -42,6 +42,7 @@ from app.services.analysis_service import (
     analyze_incident,
 )
 from app.services.evidence_service import evaluate_evidence
+from app.evaluation.evaluator import run_retrieval_evaluation
 from app.services.ingestion_service import ingest_document
 from app.services.knowledge_base_service import (
     create_knowledge_base,
@@ -491,14 +492,61 @@ def incident_analysis(
     )
 
 
-# Retrieval evaluation endpoint (remains disabled until migrated)
+# Retrieval evaluation endpoint (user-scoped, PostgreSQL + pgvector)
 
 @app.get(
     "/api/evaluation/retrieval",
     response_model=EvaluationResponse,
 )
-def evaluate_retrieval():
-    migration_pending()
+def evaluate_retrieval(
+    knowledge_base_id: UUID = Query(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    owner_user_id = current_user.id
+
+    # Step 1: Authorize knowledge base ownership before embedding/retrieval queries
+    try:
+        knowledge_base = _require_owned_knowledge_base(
+            db=db,
+            knowledge_base_id=knowledge_base_id,
+            user_id=owner_user_id,
+        )
+        kb_id = knowledge_base.id
+        db.rollback()
+    except HTTPException:
+        db.rollback()
+        raise
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.exception("Knowledge base authorization check failed")
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to verify knowledge base access",
+        ) from exc
+
+    # Step 2: Execute the controlled 18-scenario retrieval benchmark
+    try:
+        return run_retrieval_evaluation(
+            db=db,
+            knowledge_base_id=kb_id,
+            user_id=owner_user_id,
+        )
+    except ValueError as exc:
+        db.rollback()
+        message = str(exc)
+        status_code = 404 if message == "Knowledge base not found or access denied" else 400
+        raise HTTPException(
+            status_code=status_code,
+            detail=message,
+        ) from exc
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.exception("Retrieval evaluation failed")
+        raise HTTPException(
+            status_code=503,
+            detail="Retrieval evaluation failed",
+        ) from exc
 
 
 # Legacy API compatibility endpoints
@@ -525,5 +573,13 @@ def legacy_incident_analysis(
     response_model=EvaluationResponse,
     include_in_schema=False,
 )
-def legacy_evaluate():
-    return evaluate_retrieval()
+def legacy_evaluate(
+    knowledge_base_id: UUID = Query(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return evaluate_retrieval(
+        knowledge_base_id=knowledge_base_id,
+        db=db,
+        current_user=current_user,
+    )

@@ -110,8 +110,10 @@ export const getKnowledgeStats = async (knowledgeBaseId) => {
   return response.data;
 };
 
-export const runRetrievalEvaluation = async () => {
-  const response = await API.get("/api/evaluation/retrieval");
+export const runRetrievalEvaluation = async (knowledgeBaseId) => {
+  const response = await API.get("/api/evaluation/retrieval", {
+    params: { knowledge_base_id: knowledgeBaseId },
+  });
   return response.data;
 };
 
