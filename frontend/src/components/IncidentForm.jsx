@@ -4,6 +4,7 @@ export default function IncidentForm({
   service,
   setService,
   loading,
+  disabled = false,
   onAnalyze,
   onClear,
   onUpload,
@@ -37,7 +38,7 @@ export default function IncidentForm({
       </label>
 
       <div className="action-buttons">
-        <button onClick={onAnalyze} disabled={loading || !question.trim()}>
+        <button onClick={onAnalyze} disabled={loading || disabled || !question.trim()}>
           {loading ? "Retrieving evidence..." : "Run Root Cause Analysis"}
         </button>
         <button className="secondary-btn" onClick={onClear}>Clear</button>
@@ -46,14 +47,23 @@ export default function IncidentForm({
       <div className="upload-box">
         <div>
           <strong>Knowledge ingestion</strong>
-          <span>Upload .log, .txt, or .md. The backend chunks, embeds, and indexes it.</span>
+          <span>
+            {disabled
+              ? "Select or create a knowledge base above before uploading files."
+              : "Upload .log, .txt, or .md. The backend chunks, embeds, and indexes it."}
+          </span>
         </div>
-        <label className="custom-upload">
+        <label className={`custom-upload${disabled ? " disabled" : ""}`}>
           <input
             type="file"
             accept=".txt,.log,.md"
             hidden
-            onChange={(event) => onUpload(event.target.files?.[0])}
+            disabled={disabled}
+            onChange={(event) => {
+              const selected = event.target.files?.[0];
+              event.target.value = "";
+              onUpload(selected);
+            }}
           />
           {uploadStatus || "Choose knowledge file"}
         </label>

@@ -11,3 +11,4 @@ sqlalchemy
 psycopg[binary]
 pgvector
 alembic
+clerk-backend-api>=7.3,<8.0
