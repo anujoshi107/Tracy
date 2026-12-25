@@ -9,7 +9,6 @@ load_dotenv()
 DATABASE_URL = os.environ["DATABASE_URL"]
 
 APP_DIR = Path(__file__).resolve().parent
-BACKEND_DIR = APP_DIR.parent
 
 SAMPLE_DATA_DIR = APP_DIR / "sample_data"
 UPLOAD_DIR = APP_DIR / "uploads"

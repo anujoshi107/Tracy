@@ -1,359 +1,320 @@
-# Tracy — AI Incident Intelligence & Root Cause Analysis Platform
+# Tracy — AI Incident Intelligence & Root Cause Analysis
 
-Tracy is a full-stack incident intelligence platform that performs **evidence-grounded Root Cause Analysis (RCA)** over production logs, runbooks, and historical incident reports.
+Tracy is a full-stack, evidence-grounded prototype for **incident Root Cause Analysis (RCA)** over operational logs, runbooks, and historical post-mortems.
 
-Instead of asking an LLM to guess why a system failed, Tracy first retrieves semantically relevant operational evidence, evaluates whether the evidence is strong enough, and only then generates a structured RCA. If the retrieved context is too weak, the system abstains.
+Instead of asking an LLM to speculate on why a system failed, Tracy retrieves semantically relevant evidence from **PostgreSQL 17 + pgvector**, evaluates whether the evidence clears a relevance gate, and only then synthesizes a structured RCA with line-level citations. If the evidence is too weak, Tracy abstains.
 
-## What Tracy does
+> **Status:** Evidence-grounded full-stack prototype (not a production-deployed system).
 
-```text
-Logs / Runbooks / Incident Reports
-              |
-              v
-      Line-aware chunking
-              |
-              v
-   Hugging Face embeddings
-              |
-              v
-   PostgreSQL 17 + pgvector
-              ^
-              |
-       Incident question
-              |
-              v
-   Semantic Top-K retrieval
-              |
-              v
-      Evidence relevance gate
-          /           \
-      sufficient      weak
-          |             |
-          v             v
-   Grounded Ollama    Abstain
-          |
-          v
-  Pydantic-validated RCA
-          |
-          +--> Root cause
-          +--> Evidence citations
-          +--> Remediation
-          +--> Preventive actions
-```
+---
 
-## Core V1 features
-
-### Real RAG pipeline
-
-- Local **Hugging Face Sentence Transformer** embeddings (`all-MiniLM-L6-v2`, 384-dimensional vectors)
-- **PostgreSQL 17 + pgvector** persistent relational and vector storage
-- **Clerk authentication** with user-scoped knowledge base isolation
-- Cosine-based semantic retrieval
-- Top-K evidence selection
-- Only retrieved chunks are supplied to the LLM
-
-### Metadata-aware evidence
-
-Every indexed chunk stores metadata including:
-
-- source filename
-- service
-- document type
-- start line
-- end line
-
-This lets the UI show traceable citations such as:
+## Architecture
 
 ```text
-E2 · database_pool.md · database · lines 1–18
+React + Vite (Browser, localhost:5173)
+  │  Clerk session JWT (Authorization: Bearer <token>)
+  ▼
+FastAPI + Uvicorn (Docker, localhost:8000)
+  ├── Clerk JWT verification (RS256/ES256, iss, azp, exp, sub)
+  ├── User-scoped Knowledge Base authorization
+  ├── Ingestion pipeline (line-aware chunking + SHA-256 dedup + 384-d embeddings)
+  ├── Evidence retrieval (Top-K cosine similarity via pgvector)
+  ├── Evidence relevance gate (EVIDENCE_MIN_SCORE = 0.35)
+  ├── Structured RCA synthesis (Pydantic schema + citation filtering)
+  │
+  ├──► PostgreSQL 17 + pgvector (Docker, postgres:5432)
+  │      users ─► knowledge_bases ─► documents ─► document_chunks (Vector(384))
+  │
+  └──► Ollama / Mistral (Windows host, host.docker.internal:11434)
 ```
 
-### Evidence relevance gate
+---
 
-Before generation, Tracy evaluates retrieval quality. When the best evidence is below the configured threshold, the platform returns **insufficient evidence** instead of forcing an RCA.
-
-The threshold is configurable with `EVIDENCE_MIN_SCORE` and should be tuned using the controlled benchmark rather than treated as a universal constant.
-
-### Structured RCA output
-
-Ollama receives the exact retrieved evidence and a Pydantic JSON schema. The resulting response is validated into:
-
-- root cause
-- evidence IDs
-- remediation steps
-- preventive actions
-
-Any citation ID not present in the retrieved evidence set is removed before the response reaches the frontend.
-
-### Retrieval evaluation
-
-The project includes **18 controlled incident scenarios** covering database saturation, Redis/authentication failures, Kubernetes OOM events, upstream timeouts, worker memory growth, queue backlogs, historical incidents, and deliberately unsupported questions.
-
-The evaluator reports:
-
-- **Hit@1**
-- **Hit@3**
-- **Mean Reciprocal Rank (MRR)**
-- **Abstention accuracy**
-- overall benchmark pass rate
-
-No benchmark percentage should be put on a resume until it has actually been measured on the final setup.
-
-## Technology stack
+## Technology Stack
 
 | Layer | Technology |
 |---|---|
-| Frontend | React, Vite, Axios |
-| Backend | Python, FastAPI |
-| Validation | Pydantic |
-| Embeddings | Hugging Face Sentence Transformers |
-| Database & vector store | PostgreSQL 17 + pgvector (SQLAlchemy, Psycopg, Alembic) |
-| Authentication | Clerk |
-| LLM | Ollama (Mistral) |
-| Evaluation | Hit@K, MRR, abstention tests |
-| Testing | pytest |
-| Infrastructure | Docker, Docker Compose |
+| Frontend | React 19, Vite 8, Axios, Clerk (`@clerk/react`) |
+| Backend | Python 3.11+, FastAPI, Uvicorn, Pydantic v2 |
+| Authentication | Clerk (`clerk-backend-api`, verified session JWTs) |
+| Database & Vector Store | PostgreSQL 17 + pgvector (SQLAlchemy, Psycopg 3, Alembic) |
+| Embeddings | Sentence Transformers (`all-MiniLM-L6-v2`, 384 dimensions) |
+| LLM | Locally hosted Mistral via Ollama |
+| Evaluation | 18-scenario retrieval benchmark (Hit@1, Hit@3, MRR, abstention accuracy) |
+| Testing | pytest, ESLint, Vite production build |
+| Containerization | Docker & Docker Compose |
 
-## Project structure
+---
+
+## Core Capabilities
+
+1. **Knowledge Ingestion & Deduplication**
+   - Supports `.log`, `.txt`, and `.md` files (up to 20 MB per upload).
+   - Infers `service` and `document_type` metadata when not explicitly provided.
+   - Line-aware overlapping chunking preserves `start_line` and `end_line` for citations.
+   - SHA-256 content hashing prevents duplicate indexing inside the same knowledge base.
+   - New uploads store OS-portable relative paths (`uploads/...`, `sample_data/...`), while `storage_paths.py` transparently resolves legacy Windows and container paths.
+
+2. **Clerk Authentication & Multi-User Isolation**
+   - All private API endpoints require a verified Clerk session JWT (`Authorization: Bearer <token>`).
+   - Tokens are verified with `clerk-backend-api` (signature, allowed algorithms, `exp`, `nbf`, `iat`, `sub`, optional `aud`/`azp`) plus explicit `iss == CLERK_ISSUER` validation.
+   - Internal PostgreSQL UUID primary keys stay decoupled from Clerk IDs (`users.auth_id`).
+   - First-time users are synchronized via Clerk's Backend API (verified primary email required; no automatic account linking by email).
+   - Every private operation verifies `knowledge_bases.user_id == current_user.id` **before** file I/O, embedding generation, or LLM calls. Unauthorized knowledge base lookups return `404`.
+
+3. **Semantic Retrieval, Evidence Gate & Grounded RCA**
+   - Encodes queries with `all-MiniLM-L6-v2` (384-d normalized vectors) and queries `document_chunks` using pgvector cosine distance.
+   - Evaluates `best_score` against `EVIDENCE_MIN_SCORE` (`0.35` by default) and classifies strength (`high`, `medium`, `low`, `insufficient`).
+   - If evidence is insufficient, returns `abstained: true` without invoking Mistral.
+   - If sufficient, prompts Ollama/Mistral with **only** the retrieved chunks and validates JSON output against `RCAReport`, stripping any fabricated citation IDs.
+
+---
+
+## Project Structure
 
 ```text
 Tracy/
 ├── backend/
 │   ├── alembic/
+│   │   ├── env.py
+│   │   ├── script.py.mako
+│   │   └── versions/
+│   │       └── 36bdb697caaa_create_initial_tracy_tables.py
 │   ├── app/
 │   │   ├── auth.py
 │   │   ├── config.py
 │   │   ├── database.py
 │   │   ├── main.py
-│   │   ├── models/
 │   │   ├── schemas.py
+│   │   ├── models/
+│   │   │   ├── __init__.py
+│   │   │   ├── user.py
+│   │   │   ├── knowledge_base.py
+│   │   │   ├── document.py
+│   │   │   └── document_chunk.py
 │   │   ├── services/
+│   │   │   ├── analysis_service.py
 │   │   │   ├── document_processor.py
 │   │   │   ├── embedding_service.py
+│   │   │   ├── evidence_service.py
 │   │   │   ├── ingestion_service.py
 │   │   │   ├── knowledge_base_service.py
 │   │   │   ├── knowledge_service.py
 │   │   │   ├── pgvector_store.py
 │   │   │   ├── retrieval_service.py
-│   │   │   ├── storage_paths.py
-│   │   │   ├── evidence_service.py
-│   │   │   └── analysis_service.py
+│   │   │   └── storage_paths.py
 │   │   ├── evaluation/
 │   │   │   ├── evaluator.py
 │   │   │   └── test_cases.py
-│   │   └── sample_data/
-│   │       ├── logs/
-│   │       ├── runbooks/
-│   │       └── incidents/
-│   ├── seed_benchmark.py
+│   │   ├── sample_data/
+│   │   │   ├── incidents/
+│   │   │   ├── logs/
+│   │   │   └── runbooks/
+│   │   └── uploads/
+│   ├── scripts/
+│   │   └── check_pgvector.py
 │   ├── tests/
+│   ├── seed_benchmark.py
+│   ├── alembic.ini
+│   ├── pytest.ini
 │   ├── requirements.txt
 │   ├── .dockerignore
 │   ├── .env.example
 │   └── Dockerfile
 ├── frontend/
+│   ├── public/
+│   │   └── favicon.svg
 │   ├── src/
 │   │   ├── components/
 │   │   │   ├── AuthScreen.jsx
-│   │   │   ├── Sidebar.jsx
+│   │   │   ├── EvaluationDashboard.jsx
 │   │   │   ├── IncidentForm.jsx
 │   │   │   ├── RcaCard.jsx
 │   │   │   ├── RetrievalTable.jsx
-│   │   │   ├── EvaluationDashboard.jsx
+│   │   │   ├── Sidebar.jsx
 │   │   │   └── TracyLogo.jsx
-│   │   ├── services/api.js
-│   │   └── App.jsx
+│   │   ├── services/
+│   │   │   └── api.js
+│   │   ├── App.css
+│   │   ├── App.jsx
+│   │   ├── index.css
+│   │   └── main.jsx
 │   ├── .dockerignore
 │   ├── .env.example
+│   ├── eslint.config.js
+│   ├── index.html
+│   ├── package.json
+│   ├── package-lock.json
+│   ├── vite.config.js
 │   └── Dockerfile
 ├── .env.example
-└── docker-compose.yml
+├── .gitignore
+├── docker-compose.yml
+└── README.md
 ```
 
-## API
+---
 
-| Method | Endpoint | Purpose |
-|---|---|---|
-| `GET` | `/health` | Backend and PostgreSQL health |
-| `GET` | `/api/knowledge-bases` | List authenticated user's knowledge bases |
-| `POST` | `/api/knowledge-bases` | Create a knowledge base for the authenticated user |
-| `GET` | `/api/knowledge/stats` | Indexed chunk/source/service statistics for a knowledge base |
-| `POST` | `/api/knowledge/upload` | Upload, chunk, embed, and index operational knowledge |
-| `POST` | `/api/knowledge/reindex` | Pending migration (`503`) |
-| `POST` | `/api/incidents/analyze` | Retrieve evidence, gate relevance, and generate RCA |
-| `GET` | `/api/evaluation/retrieval` | Run Hit@K/MRR/abstention benchmark on a seeded benchmark knowledge base |
+## API Reference
 
-FastAPI automatically exposes interactive API documentation at `http://localhost:8000/docs`.
+| Method | Endpoint | Auth | Purpose |
+|---|---|---|---|
+| `GET` | `/` | Public | Basic service metadata |
+| `GET` | `/health` | Public | Backend and PostgreSQL connectivity check |
+| `GET` | `/api/knowledge-bases` | Clerk JWT | List authenticated user's knowledge bases |
+| `POST` | `/api/knowledge-bases` | Clerk JWT | Create a knowledge base for the current user |
+| `GET` | `/api/knowledge/stats?knowledge_base_id=<uuid>` | Clerk JWT | Indexed chunk, source, and service stats |
+| `POST` | `/api/knowledge/upload` | Clerk JWT | Upload (multipart form), chunk, embed, and index a file |
+| `POST` | `/api/incidents/analyze` | Clerk JWT | Retrieve evidence, apply gate, and generate structured RCA |
+| `GET` | `/api/evaluation/retrieval?knowledge_base_id=<uuid>` | Clerk JWT | Run the 18-scenario benchmark on a complete seeded KB |
 
-## Local setup
+Interactive Swagger UI is exposed at `http://localhost:8000/docs`.
 
-### 1. Start Ollama
+---
 
-Install Ollama separately and make sure the configured model exists locally. The default model is `mistral`.
+## Environment Configuration
 
-### 2. Backend
+Never commit real `.env` files or secrets. Copy the templates and fill in your values:
 
-```bash
-cd backend
-python -m venv .venv
-# activate .venv
-pip install -r requirements.txt
-cp .env.example .env
-uvicorn app.main:app --reload
-```
+1. **Root `.env`** (from `.env.example`) — Docker Compose PostgreSQL settings:
+   - `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`
+2. **`backend/.env`** (from `backend/.env.example`):
+   - `DATABASE_URL` (used for local host runs; Compose overrides it internally to `@postgres:5432`)
+   - `OLLAMA_URL`, `OLLAMA_MODEL`, `OLLAMA_TIMEOUT_SECONDS`
+   - `EMBEDDING_MODEL`, `TOP_K`, `EVIDENCE_MIN_SCORE`
+   - `CLERK_SECRET_KEY`, `CLERK_ISSUER`, `CLERK_AUTHORIZED_PARTIES`, `CLERK_CLOCK_SKEW_MS`
+   - Optional: `CLERK_JWT_KEY` (networkless PEM verification), `CLERK_AUDIENCE`
+3. **`frontend/.env`** (from `frontend/.env.example`):
+   - `VITE_API_URL=http://localhost:8000` (must target the host port because React runs in the browser)
+   - `VITE_CLERK_PUBLISHABLE_KEY` (`CLERK_SECRET_KEY` is never exposed to the frontend)
 
-On the first run, Sentence Transformers may download the configured embedding model. Run Alembic migrations (`alembic upgrade head`) against PostgreSQL 17 with the `pgvector` extension enabled, and optionally seed the 14-document controlled benchmark corpus with `python seed_benchmark.py --evaluate` (or pass `--auth-id <clerk_user_id>` to seed it into your account).
+---
 
-### 3. Frontend
-
-```bash
-cd frontend
-npm install
-cp .env.example .env
-npm run dev
-```
-
-Frontend: `http://localhost:5173`
-
-Backend docs: `http://localhost:8000/docs`
-
-## Docker Compose (Recommended)
-
-Tracy runs React (`frontend`), FastAPI (`backend`), Alembic (`migrate`), and PostgreSQL 17 + `pgvector` (`postgres`) together via Docker Compose while keeping Ollama (`mistral`) running on the Windows host.
-
-### Architecture & Startup Sequence
-
-```text
-1. postgres (pgvector/pgvector:pg17) ──▶ pg_isready healthy
-2. migrate (one-shot alembic upgrade head) ──▶ exits 0
-3. backend (FastAPI/Uvicorn, CPU PyTorch + SentenceTransformers) ──▶ /health healthy
-4. frontend (Node 22 + Vite dev server) ──▶ localhost:5173 healthy
-```
+## Running with Docker Compose (Recommended)
 
 ### Prerequisites
 
-- **Docker Desktop** running with Linux containers (`docker compose` v2).
-- **Ollama** running on the Windows host with `mistral` pulled (`ollama pull mistral`).
-- **Clerk** application configured with Publishable Key, Secret Key, Issuer URL, and `http://localhost:5173` in authorized parties.
+- **Docker Desktop** (Linux containers, Compose v2)
+- **Ollama** running on the Windows host with `mistral` installed (`ollama pull mistral`)
+- **Clerk** application configured with `http://localhost:5173` in authorized parties
 
-### Environment Variables (Never Commit `.env` Files)
+### Startup Sequence
 
-1. Root `.env` (copy from `.env.example`):
-   - `POSTGRES_USER` (e.g. `tracy`)
-   - `POSTGRES_PASSWORD` (database password matching the existing volume)
-   - `POSTGRES_DB` (e.g. `tracy`)
-2. `backend/.env` (copy from `backend/.env.example`):
-   - `DATABASE_URL` (used for local Windows runs; Compose automatically overrides this inside containers to `@postgres:5432`)
-   - `CLERK_SECRET_KEY`, `CLERK_ISSUER`, `CLERK_AUTHORIZED_PARTIES`, optional `CLERK_JWT_KEY` / `CLERK_AUDIENCE`, `CLERK_CLOCK_SKEW_MS`
-   - `OLLAMA_MODEL`, `OLLAMA_TIMEOUT_SECONDS`, `EMBEDDING_MODEL`, `TOP_K`, `EVIDENCE_MIN_SCORE`
-3. `frontend/.env` (copy from `frontend/.env.example`):
-   - `VITE_API_URL=http://localhost:8000`
-   - `VITE_CLERK_PUBLISHABLE_KEY` (`CLERK_SECRET_KEY` is never exposed to the frontend container)
+```text
+1. postgres (pgvector/pgvector:pg17)  ──► pg_isready healthy
+2. migrate  (alembic upgrade head)    ──► exits 0
+3. backend  (FastAPI/Uvicorn, CPU PyTorch) ──► /health healthy
+4. frontend (Node 22 + Vite dev server)    ──► localhost:5173 healthy
+```
 
-### Networking
+### Commands
 
-- **Browser → Frontend**: `http://127.0.0.1:5173` (bound to host loopback).
-- **Browser → FastAPI**: `http://localhost:8000` (React executes in the browser outside Docker, so `VITE_API_URL` must target `localhost:8000`, not `backend:8000`).
-- **Backend / Migrate → PostgreSQL**: internal Docker network via `postgres:5432` (host access stays bound to `127.0.0.1:5432`).
-- **Backend → Host Ollama**: `http://host.docker.internal:11434` via `extra_hosts: host.docker.internal:host-gateway`.
-
-### Persistent Storage & Cross-Platform Paths
-
-- `tracy_postgres_data` named volume preserves PostgreSQL 17 + `pgvector` tables, users, knowledge bases, documents, and embeddings.
-- `./backend/app/uploads:/app/app/uploads` bind mount shares uploaded files between the Windows host and the backend container.
-- `tracy_hf_cache` named volume persists downloaded Hugging Face `all-MiniLM-L6-v2` weights at `/app/.cache/huggingface` across container rebuilds.
-- **Storage path compatibility**: Older Windows-ingested `documents.storage_path` rows retain Windows absolute paths (never rewritten destructively), while new ingestions store `APP_DIR`-relative POSIX paths (`uploads/...`, `sample_data/...`). `resolve_storage_path()` resolves both legacy Windows paths and relative/container paths transparently; external paths outside `backend/app` are not automatically mounted inside the container.
-
-### Docker Commands
-
-Build and start the stack:
-
-```bash
+```powershell
+# Validate config, build images, and start all services
 docker compose config --quiet
 docker compose up --build -d
-```
 
-Inspect container health and logs:
-
-```bash
+# Check status and logs
 docker compose ps
 docker compose logs -f backend
-docker compose logs migrate
-```
 
-Run the 18-scenario PostgreSQL + pgvector benchmark inside the backend container:
+# Restart services
+docker compose restart
 
-```bash
-docker compose exec backend python seed_benchmark.py --evaluate
-# Or seed into your specific Clerk account:
-docker compose exec backend python seed_benchmark.py --auth-id <clerk_user_id>
-```
-
-Stop containers **without deleting data** (never run `docker compose down -v`):
-
-```bash
+# Stop safely without deleting volumes or uploaded files (never run down -v)
 docker compose stop
-# or remove containers while keeping volumes and bind-mounted uploads:
-docker compose down
 ```
 
-### Switching Back to Manual Windows Development
+### Persistent Storage
 
-Stop the `backend` and `frontend` containers (keep `postgres` running, or stop everything cleanly with `docker compose stop`), then run Uvicorn and Vite locally:
+- `tracy_postgres_data` — PostgreSQL 17 + pgvector database volume.
+- `./backend/app/uploads:/app/app/uploads` — bind mount sharing uploaded files between Windows host and backend container.
+- `tracy_hf_cache` — cached Hugging Face `all-MiniLM-L6-v2` weights at `/app/.cache/huggingface`.
 
-```bash
-docker compose stop backend frontend
-```
+---
 
-With `postgres` running on `127.0.0.1:5432`, `backend/.env` uses `localhost:5432` and `http://localhost:11434`, so local `uvicorn app.main:app --reload` and `npm run dev` work without changing `.env`.
+## Local Development (Without Backend/Frontend Containers)
 
-## Tests
+Keep PostgreSQL running (`docker compose up -d postgres`), stop only `backend` and `frontend` containers if running, then run both locally:
 
-```bash
-# Host
+```powershell
+# Backend
 cd backend
-pytest
+.\.venv\Scripts\activate
+alembic upgrade head
+uvicorn app.main:app --reload
 
-# Inside running backend container
-docker compose exec backend pytest -v
+# Frontend (new terminal)
+cd frontend
+npm run dev
 ```
 
-Frontend checks:
+To verify PostgreSQL pgvector storage, cosine retrieval, and user isolation without persisting data:
 
-```bash
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m scripts.check_pgvector
+```
+
+---
+
+## Controlled Retrieval Benchmark
+
+The benchmark evaluates **18 scenarios** (14 answerable, 4 abstention) across the 14 bundled files in `backend/app/sample_data/` (`all-MiniLM-L6-v2`, `top_k=5`, `EVIDENCE_MIN_SCORE=0.35`).
+
+```powershell
+# Seed isolated benchmark corpus and run evaluation inside Docker
+docker compose exec backend python seed_benchmark.py --evaluate
+
+# Seed the benchmark corpus into your own Clerk account to run from the UI
+docker compose exec backend python seed_benchmark.py --auth-id <your_clerk_user_id>
+```
+
+### Measured PostgreSQL + pgvector Results
+
+| Metric | Score |
+|---|---:|
+| Answerable cases | 14 |
+| Abstention cases | 4 |
+| Hit@1 | **85.7%** (`0.8571`) |
+| Hit@3 | **100.0%** (`1.0000`) |
+| MRR | **0.9167** |
+| Abstention accuracy | **75.0%** (`0.7500`) |
+| Overall pass rate | **94.4%** (`0.9444`, 17/18) |
+
+*Note: Abstention case `R15` ("Which TLS certificate expired on the public load balancer?") scores `0.3683` against `EVIDENCE_MIN_SCORE=0.35` and is intentionally left un-tuned to reflect the actual threshold behavior.*
+
+---
+
+## Testing
+
+```powershell
+# Backend unit, auth, authorization, and storage-path tests (container)
+docker compose exec backend pytest -v
+
+# Backend tests (local venv)
+cd backend
+pytest -v
+
+# Frontend lint and production build
 cd frontend
 npm run lint
 npm run build
 ```
 
-## Resume-ready engineering claims supported by V1
+---
 
-Once the application has been run and verified locally, the implementation is designed to support these claims:
+## Current Limitations & Future Improvements
 
-- Built a full-stack AI Incident Intelligence platform using **React, FastAPI, and Python** for production root-cause analysis.
-- Developed a **RAG pipeline with Hugging Face embeddings and PostgreSQL + pgvector** for semantic retrieval across logs, runbooks, and incident reports.
-- Implemented **metadata-aware retrieval with service, source, and line-level citations** for traceable evidence-backed analysis.
-- Added an **evidence-relevance gate and structured RCA outputs** for root cause, remediation, and preventive actions.
-- Evaluated retrieval using **Hit@K and MRR** on controlled incident scenarios, with **pytest** coverage and a **Dockerized** setup.
+- **Prototype scope:** Frontend runs Vite's dev server in Docker rather than an Nginx static production bundle.
+- **No reindex endpoint:** Legacy `POST /api/knowledge/reindex` was removed; corpus seeding is handled explicitly via `seed_benchmark.py` and document uploads.
+- **Threshold calibration:** Pure cosine similarity with a single `0.35` threshold can allow borderline out-of-domain queries (`R15`).
+- **Next engineering upgrades:** Hybrid BM25 + pgvector retrieval with Reciprocal Rank Fusion (RRF), cross-encoder reranking, multi-step retrieval refinement, CI/CD pipelines, and OpenTelemetry observability.
 
-## Future improvements
+---
 
-Strong next upgrades are:
-
-- BM25 lexical retrieval
-- hybrid BM25 + vector retrieval
-- Reciprocal Rank Fusion (RRF)
-- cross-encoder reranking
-- LangGraph retrieve → evaluate → rewrite → retrieve loop
-- incident timeline reconstruction
-- richer retrieval observability
-- Prometheus / Grafana ingestion
-- Slack / Microsoft Teams integration
-- OpenTelemetry tracing
-- CI/CD and cloud deployment
-
-## Design principle
+## Design Principle
 
 > **Evidence before answer.**
 
-Tracy should not invent a root cause when the operational knowledge base does not support one.
+Tracy abstains whenever retrieved operational context does not support a grounded root cause hypothesis.

@@ -163,12 +163,14 @@ def test_root_and_health_remain_public(test_client):
     ("method", "path"),
     [
         ("POST", "/api/knowledge/reindex"),
+        ("POST", "/incident-intelligence"),
+        ("GET", "/evaluate"),
     ],
 )
-def test_pending_endpoints_remain_disabled(test_client, method, path):
+def test_removed_legacy_endpoints_return_404(test_client, method, path):
     client, _, _ = test_client
     response = client.request(method, path)
-    assert response.status_code == 503
+    assert response.status_code == 404
 
 
 # ---------------------------------------------------------------------------
@@ -182,7 +184,6 @@ def test_pending_endpoints_remain_disabled(test_client, method, path):
         ("POST", "/api/knowledge-bases", {"json": {"name": "Prod KB"}}),
         ("GET", f"/api/knowledge/stats?knowledge_base_id={uuid4()}", {}),
         ("GET", f"/api/evaluation/retrieval?knowledge_base_id={uuid4()}", {}),
-        ("GET", f"/evaluate?knowledge_base_id={uuid4()}", {}),
         (
             "POST",
             "/api/knowledge/upload",
@@ -194,11 +195,6 @@ def test_pending_endpoints_remain_disabled(test_client, method, path):
         (
             "POST",
             "/api/incidents/analyze",
-            {"json": {"knowledge_base_id": str(uuid4()), "question": "Why did payments fail?"}},
-        ),
-        (
-            "POST",
-            "/incident-intelligence",
             {"json": {"knowledge_base_id": str(uuid4()), "question": "Why did payments fail?"}},
         ),
     ],
@@ -432,26 +428,24 @@ def test_user_can_create_kb_and_other_user_cannot_access_it(test_client, monkeyp
     assert list(tmp_path.rglob("*")) == []
     ingest_mock.assert_not_called()
 
-    # User B cannot analyze incidents against User A's KB (main or legacy alias).
-    for endpoint in ("/api/incidents/analyze", "/incident-intelligence"):
-        analyze_b = client.post(
-            endpoint,
-            json={"knowledge_base_id": kb_a_id, "question": "What caused the outage?"},
-            headers=headers_b,
-        )
-        assert analyze_b.status_code == 404
+    # User B cannot analyze incidents against User A's KB.
+    analyze_b = client.post(
+        "/api/incidents/analyze",
+        json={"knowledge_base_id": kb_a_id, "question": "What caused the outage?"},
+        headers=headers_b,
+    )
+    assert analyze_b.status_code == 404
     retrieve_mock.assert_not_called()
     analyze_mock.assert_not_called()
 
-    # User B cannot run retrieval evaluation against User A's KB (main or legacy alias).
+    # User B cannot run retrieval evaluation against User A's KB.
     eval_mock = MagicMock()
     monkeypatch.setattr(main, "run_retrieval_evaluation", eval_mock)
-    for endpoint in (
+    eval_b = client.get(
         f"/api/evaluation/retrieval?knowledge_base_id={kb_a_id}",
-        f"/evaluate?knowledge_base_id={kb_a_id}",
-    ):
-        eval_b = client.get(endpoint, headers=headers_b)
-        assert eval_b.status_code == 404
+        headers=headers_b,
+    )
+    assert eval_b.status_code == 404
     eval_mock.assert_not_called()
 
 
@@ -684,13 +678,12 @@ def test_evaluation_rejects_incomplete_or_unrelated_kb_and_allows_complete_kb(te
     monkeypatch.setattr(main, "run_retrieval_evaluation", eval_mock)
 
     # Empty KB -> 400
-    for endpoint in (
+    empty_res = client.get(
         f"/api/evaluation/retrieval?knowledge_base_id={kb_a_id}",
-        f"/evaluate?knowledge_base_id={kb_a_id}",
-    ):
-        empty_res = client.get(endpoint, headers=headers_a)
-        assert empty_res.status_code == 400
-        assert "complete benchmark dataset" in empty_res.json()["detail"].lower()
+        headers=headers_a,
+    )
+    assert empty_res.status_code == 400
+    assert "complete benchmark dataset" in empty_res.json()["detail"].lower()
     eval_mock.assert_not_called()
 
     # Partial/unrelated KB with only 1 indexed doc -> 400

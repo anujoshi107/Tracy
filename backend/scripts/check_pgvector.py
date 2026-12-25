@@ -1,4 +1,4 @@
-import uuid
+﻿import uuid
 import hashlib
 
 from app.database import SessionLocal

@@ -3,7 +3,6 @@
 # produces stable DocumentChunk records that are then passed to the embedding and indexing pipeline
 
 from __future__ import annotations
-import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 from app.config import SUPPORTED_EXTENSIONS
@@ -11,22 +10,12 @@ from app.config import SUPPORTED_EXTENSIONS
 
 @dataclass(frozen=True)
 class DocumentChunk:
-    chunk_id: str
     text: str
     source: str
     service: str
     document_type: str
     start_line: int
     end_line: int
-
-    def metadata(self) -> dict[str, str | int]:
-        return {
-            "source": self.source,
-            "service": self.service,
-            "document_type": self.document_type,
-            "start_line": self.start_line,
-            "end_line": self.end_line,
-        }
 
 ## Is this file a log, runbook, or historical incident?
 def infer_document_type(path: Path) -> str:
@@ -56,13 +45,6 @@ def infer_service(path: Path) -> str:
             return service
     return "unknown"
 
-## Create a stable, mostly unique chunk identifier using the file name, line range, and a fingerprint of the chunk's content.
-def _chunk_id(source: str, start_line: int, end_line: int, text: str) -> str:
-    digest = hashlib.sha1(
-        f"{source}:{start_line}:{end_line}:{text}".encode("utf-8")
-    ).hexdigest()[:16]
-    return f"{Path(source).stem}-{start_line}-{end_line}-{digest}"
-
 ## This function is doing document chunking: it takes one long string, splits it into smaller pieces while respecting line boundaries,
 ## adds overlap between chunks, and returns a list of DocumentChunk objects.
 def chunk_text(
@@ -74,7 +56,7 @@ def chunk_text(
     max_chars: int = 1400,
     overlap_lines: int = 3,
 ) -> list[DocumentChunk]:
-    """Create line-aware chunks so every re trieval result can be cited by line range."""
+    """Create line-aware chunks so every retrieval result can be cited by line range."""
     lines = text.splitlines()
     if not lines:
         return []
@@ -106,7 +88,6 @@ def chunk_text(
             end_line = end_idx
             chunks.append(
                 DocumentChunk(
-                    chunk_id=_chunk_id(source, start_line, end_line, chunk_text_value),
                     text=chunk_text_value,
                     source=source,
                     service=service,

@@ -156,15 +156,13 @@ def ingest_document(
         db.flush()
 
         # Insert chunks and embeddings using pgvector.
-        count = store_chunks(
+        # store_chunks() updates document.chunk_count and document.status='indexed'.
+        store_chunks(
             db=db,
             document_id=document.id,
             chunks=chunks,
             embeddings=embeddings
         )
-
-        document.chunk_count = count
-        document.status = "indexed"
 
         # Commit document and its chunks together.
         db.commit()

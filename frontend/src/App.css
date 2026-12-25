@@ -1,13 +1,10 @@
 :root {
-  --bg: #020202;
   --sidebar-bg: #060606;
   --card-bg: #0b0b0a;
   --card-bg-inner: #060605;
   --surface-input: #040404;
 
-  --gold-dark: #6b5220;
   --accent: #d9ad56;
-  --accent-hover: #e5bc68;
   --accent-highlight: #f3d382;
   --accent-ink: #0a0803;
   --accent-soft: rgba(217, 173, 86, 0.1);
@@ -42,7 +39,6 @@
 
   --shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.045), 0 12px 32px rgba(0, 0, 0, 0.52);
   --shadow-inner: inset 0 1px 0 rgba(255, 255, 255, 0.03);
-  --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.72);
 
   --font-mono: ui-monospace, "Cascadia Code", "Fira Code", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }

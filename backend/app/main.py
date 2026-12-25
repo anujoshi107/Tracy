@@ -154,15 +154,6 @@ app.add_middleware(
 )
 
 
-# Temporary helper for endpoints undergoing migration
-
-def migration_pending():
-    raise HTTPException(
-        status_code=503,
-        detail="PostgreSQL integration for this endpoint is pending."
-    )
-
-
 # Root endpoint
 
 @app.get("/")
@@ -275,16 +266,6 @@ def knowledge_stats(
             status_code=503,
             detail="Unable to retrieve knowledge statistics",
         ) from exc
-
-
-# Knowledge reindexing endpoint (remains disabled until migrated)
-
-@app.post(
-    "/api/knowledge/reindex",
-    response_model=KnowledgeStats,
-)
-def reindex_knowledge():
-    migration_pending()
 
 
 # Document upload endpoint
@@ -592,39 +573,3 @@ def evaluate_retrieval(
             status_code=503,
             detail="Retrieval evaluation failed",
         ) from exc
-
-
-# Legacy API compatibility endpoints
-
-@app.post(
-    "/incident-intelligence",
-    response_model=IncidentAnalysisResponse,
-    include_in_schema=False,
-)
-def legacy_incident_analysis(
-    request: IncidentRequest,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    return incident_analysis(
-        request=request,
-        db=db,
-        current_user=current_user,
-    )
-
-
-@app.get(
-    "/evaluate",
-    response_model=EvaluationResponse,
-    include_in_schema=False,
-)
-def legacy_evaluate(
-    knowledge_base_id: UUID = Query(...),
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    return evaluate_retrieval(
-        knowledge_base_id=knowledge_base_id,
-        db=db,
-        current_user=current_user,
-    )
