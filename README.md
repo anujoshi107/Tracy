@@ -135,6 +135,7 @@ Tracy/
 │   │   │   ├── knowledge_service.py
 │   │   │   ├── pgvector_store.py
 │   │   │   ├── retrieval_service.py
+│   │   │   ├── storage_paths.py
 │   │   │   ├── evidence_service.py
 │   │   │   └── analysis_service.py
 │   │   ├── evaluation/
@@ -147,19 +148,25 @@ Tracy/
 │   ├── seed_benchmark.py
 │   ├── tests/
 │   ├── requirements.txt
+│   ├── .dockerignore
 │   ├── .env.example
 │   └── Dockerfile
 ├── frontend/
 │   ├── src/
 │   │   ├── components/
+│   │   │   ├── AuthScreen.jsx
 │   │   │   ├── Sidebar.jsx
 │   │   │   ├── IncidentForm.jsx
 │   │   │   ├── RcaCard.jsx
 │   │   │   ├── RetrievalTable.jsx
-│   │   │   └── EvaluationDashboard.jsx
+│   │   │   ├── EvaluationDashboard.jsx
+│   │   │   └── TracyLogo.jsx
 │   │   ├── services/api.js
 │   │   └── App.jsx
+│   ├── .dockerignore
+│   ├── .env.example
 │   └── Dockerfile
+├── .env.example
 └── docker-compose.yml
 ```
 
@@ -210,24 +217,114 @@ Frontend: `http://localhost:5173`
 
 Backend docs: `http://localhost:8000/docs`
 
-## Docker
+## Docker Compose (Recommended)
 
-With Ollama running on the host machine:
+Tracy runs React (`frontend`), FastAPI (`backend`), Alembic (`migrate`), and PostgreSQL 17 + `pgvector` (`postgres`) together via Docker Compose while keeping Ollama (`mistral`) running on the Windows host.
 
-```bash
-docker compose up --build
+### Architecture & Startup Sequence
+
+```text
+1. postgres (pgvector/pgvector:pg17) ──▶ pg_isready healthy
+2. migrate (one-shot alembic upgrade head) ──▶ exits 0
+3. backend (FastAPI/Uvicorn, CPU PyTorch + SentenceTransformers) ──▶ /health healthy
+4. frontend (Node 22 + Vite dev server) ──▶ localhost:5173 healthy
 ```
 
-Docker Compose persists PostgreSQL data and uploaded knowledge using named volumes (`tracy_postgres_data` and `tracy_uploads`).
+### Prerequisites
+
+- **Docker Desktop** running with Linux containers (`docker compose` v2).
+- **Ollama** running on the Windows host with `mistral` pulled (`ollama pull mistral`).
+- **Clerk** application configured with Publishable Key, Secret Key, Issuer URL, and `http://localhost:5173` in authorized parties.
+
+### Environment Variables (Never Commit `.env` Files)
+
+1. Root `.env` (copy from `.env.example`):
+   - `POSTGRES_USER` (e.g. `tracy`)
+   - `POSTGRES_PASSWORD` (database password matching the existing volume)
+   - `POSTGRES_DB` (e.g. `tracy`)
+2. `backend/.env` (copy from `backend/.env.example`):
+   - `DATABASE_URL` (used for local Windows runs; Compose automatically overrides this inside containers to `@postgres:5432`)
+   - `CLERK_SECRET_KEY`, `CLERK_ISSUER`, `CLERK_AUTHORIZED_PARTIES`, optional `CLERK_JWT_KEY` / `CLERK_AUDIENCE`, `CLERK_CLOCK_SKEW_MS`
+   - `OLLAMA_MODEL`, `OLLAMA_TIMEOUT_SECONDS`, `EMBEDDING_MODEL`, `TOP_K`, `EVIDENCE_MIN_SCORE`
+3. `frontend/.env` (copy from `frontend/.env.example`):
+   - `VITE_API_URL=http://localhost:8000`
+   - `VITE_CLERK_PUBLISHABLE_KEY` (`CLERK_SECRET_KEY` is never exposed to the frontend container)
+
+### Networking
+
+- **Browser → Frontend**: `http://127.0.0.1:5173` (bound to host loopback).
+- **Browser → FastAPI**: `http://localhost:8000` (React executes in the browser outside Docker, so `VITE_API_URL` must target `localhost:8000`, not `backend:8000`).
+- **Backend / Migrate → PostgreSQL**: internal Docker network via `postgres:5432` (host access stays bound to `127.0.0.1:5432`).
+- **Backend → Host Ollama**: `http://host.docker.internal:11434` via `extra_hosts: host.docker.internal:host-gateway`.
+
+### Persistent Storage & Cross-Platform Paths
+
+- `tracy_postgres_data` named volume preserves PostgreSQL 17 + `pgvector` tables, users, knowledge bases, documents, and embeddings.
+- `./backend/app/uploads:/app/app/uploads` bind mount shares uploaded files between the Windows host and the backend container.
+- `tracy_hf_cache` named volume persists downloaded Hugging Face `all-MiniLM-L6-v2` weights at `/app/.cache/huggingface` across container rebuilds.
+- **Storage path compatibility**: Older Windows-ingested `documents.storage_path` rows retain Windows absolute paths (never rewritten destructively), while new ingestions store `APP_DIR`-relative POSIX paths (`uploads/...`, `sample_data/...`). `resolve_storage_path()` resolves both legacy Windows paths and relative/container paths transparently; external paths outside `backend/app` are not automatically mounted inside the container.
+
+### Docker Commands
+
+Build and start the stack:
+
+```bash
+docker compose config --quiet
+docker compose up --build -d
+```
+
+Inspect container health and logs:
+
+```bash
+docker compose ps
+docker compose logs -f backend
+docker compose logs migrate
+```
+
+Run the 18-scenario PostgreSQL + pgvector benchmark inside the backend container:
+
+```bash
+docker compose exec backend python seed_benchmark.py --evaluate
+# Or seed into your specific Clerk account:
+docker compose exec backend python seed_benchmark.py --auth-id <clerk_user_id>
+```
+
+Stop containers **without deleting data** (never run `docker compose down -v`):
+
+```bash
+docker compose stop
+# or remove containers while keeping volumes and bind-mounted uploads:
+docker compose down
+```
+
+### Switching Back to Manual Windows Development
+
+Stop the `backend` and `frontend` containers (keep `postgres` running, or stop everything cleanly with `docker compose stop`), then run Uvicorn and Vite locally:
+
+```bash
+docker compose stop backend frontend
+```
+
+With `postgres` running on `127.0.0.1:5432`, `backend/.env` uses `localhost:5432` and `http://localhost:11434`, so local `uvicorn app.main:app --reload` and `npm run dev` work without changing `.env`.
 
 ## Tests
 
 ```bash
+# Host
 cd backend
 pytest
+
+# Inside running backend container
+docker compose exec backend pytest -v
 ```
 
-The current unit tests cover line-aware citation metadata, the evidence gate, evaluation ranking math, and Pydantic schema validation.
+Frontend checks:
+
+```bash
+cd frontend
+npm run lint
+npm run build
+```
 
 ## Resume-ready engineering claims supported by V1
 

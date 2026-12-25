@@ -1,18 +1,19 @@
-# Start from a lightweight Python 3.11 environment. Configure Python appropriately for containers. Work inside /app. Copy and install Tracy's Python dependencies. 
-# Copy the backend source code. Prepare directory for uploaded documents. Declare port 8000 as the backend port.
-# When a container starts, launch Uvicorn and run the FastAPI application on port 8000.
+# Lightweight Python 3.11 runtime with CPU-only PyTorch and cached dependency layers.
 FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    HF_HOME=/app/.cache/huggingface
 
 WORKDIR /app
 
+# Install CPU-only PyTorch first to avoid ~2.5GB+ CUDA wheels, then backend deps.
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch \
+    && pip install --no-cache-dir -r requirements.txt
 
 COPY . .
-RUN mkdir -p /app/app/uploads
+RUN mkdir -p /app/app/uploads /app/.cache/huggingface
 
 EXPOSE 8000
 

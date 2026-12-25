@@ -14,6 +14,7 @@ from app.models import Document, KnowledgeBase
 from app.services.document_processor import process_file
 from app.services.embedding_service import embed_texts
 from app.services.pgvector_store import store_chunks
+from app.services.storage_paths import to_portable_storage_path
 
 
 def calculate_file_hash(path: Path) -> str:
@@ -140,7 +141,7 @@ def ingest_document(
         document = Document(
             knowledge_base_id=knowledge_base_id,
             filename=filename,
-            storage_path=str(source_path.resolve()),
+            storage_path=to_portable_storage_path(source_path),
             document_type=chunks[0].document_type,
             service=chunks[0].service,
             file_size=file_size,

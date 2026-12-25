@@ -1,68 +1,99 @@
-# docker-compose.yml
-#         ↓
-# Coordinates complete Tracy application
+# Tracy V2 — Docker Compose Orchestration
+# Startup order:
+#   postgres (healthy) -> migrate (alembic upgrade head) -> backend (healthy) -> frontend
 
-# backend:
-# → build backend image
-# → run backend container
-# → map 8000
-# → configure models/settings
-# → attach persistent storage
-# → connect to host Ollama
-
-# frontend:
-# → build frontend image
-# → run frontend container
-# → map 5173
-# → tell React where backend is
-
-# volumes:
-# → preserve PostgreSQL data + uploaded files
-
-
-# Dockerfile
-# → HOW to build one image
-
-# docker-compose.yml
-# → HOW multiple containers are configured and run together
 services:
-  backend:
-    build: ./backend
-    ports:
-      - "8000:8000"
-    environment:
-      OLLAMA_URL: http://host.docker.internal:11434
-      OLLAMA_MODEL: mistral
-      EMBEDDING_MODEL: sentence-transformers/all-MiniLM-L6-v2
-      EVIDENCE_MIN_SCORE: "0.35"
-      TOP_K: "5"
-    volumes:
-      - tracy_uploads:/app/app/uploads
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
- 
-  frontend:
-    build: ./frontend
-    ports:
-      - "5173:5173"
-    environment:
-      VITE_API_URL: http://localhost:8000
-    depends_on:
-      - backend
-
   postgres:
     image: pgvector/pgvector:pg17
     container_name: tracy_postgres
     environment:
-      POSTGRES_USER: tracy
-      POSTGRES_PASSWORD: tracy123
-      POSTGRES_DB: tracy
+      POSTGRES_USER: ${POSTGRES_USER:-tracy}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-tracy}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
       - tracy_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-tracy} -d ${POSTGRES_DB:-tracy}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+    restart: unless-stopped
+
+  migrate:
+    build: ./backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - ./backend/.env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-tracy}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-tracy}
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+
+  backend:
+    build: ./backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:8000:8000"
+    env_file:
+      - ./backend/.env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-tracy}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-tracy}
+      OLLAMA_URL: http://host.docker.internal:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-mistral}
+      HF_HOME: /app/.cache/huggingface
+    volumes:
+      - ./backend/app/uploads:/app/app/uploads
+      - tracy_hf_cache:/app/.cache/huggingface
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:5173:5173"
+    env_file:
+      - ./frontend/.env
+    environment:
+      VITE_API_URL: http://localhost:8000
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:5173').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
     restart: unless-stopped
 
 volumes:
-  tracy_uploads:
   tracy_postgres_data:
+  tracy_hf_cache:
